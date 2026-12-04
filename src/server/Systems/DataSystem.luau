@@ -360,6 +360,9 @@ local function load(session: Session)
 		if not ok then
 			log(`{session.key}: load failed after retries: {tostring(reason)}`)
 			kick(player, KICK_LOAD_FAILED)
+			-- The claim may have landed even though the call reported failure;
+			-- clear it if so (only touches a lock carrying our session id).
+			releaseLockOnly(session)
 			break
 		elseif outcome == "ok" then
 			claimed, loaded, isNew = true, profile, newPlayer
@@ -398,10 +401,17 @@ local function load(session: Session)
 	end
 
 	local profile: PlayerProfile
-	if isNew or loaded == nil then
+	if isNew then
 		profile = Profile.new(Classes[DEFAULT_CLASS])
-	else
+	elseif loaded then
 		profile = Profile.reconcile(loaded, classFor(loaded))
+	else
+		-- Unreachable by construction; never fall back to a fresh profile.
+		log(`{session.key}: claimed without data; refusing to load`)
+		kick(player, KICK_LOAD_FAILED)
+		releaseLockOnly(session)
+		session.state = "released"
+		return
 	end
 	session.profile = profile
 	session.state = "active"
