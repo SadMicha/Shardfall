@@ -1312,17 +1312,4 @@ function Entities.clear()
 	table.clear(endedTelegraphs)
 end
 
--- Arena change: players stay (they are re-sampled from the next snapshot)
--- but everything else of the old arena goes.
-function Entities.clearArena()
-	local keepPlayers = players
-	players = {}
-	Entities.clear()
-	players = keepPlayers
-	for _, a in players do
-		a.knockX, a.knockY = 0, 0
-		a.t0, a.t1 = -math.huge, -math.huge
-	end
-end
-
 return Entities
