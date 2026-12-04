@@ -24,6 +24,7 @@ return table.freeze({
 
 	-- Combat
 	BASE_CRIT_MULTIPLIER = 1.5,
+	CHAIN_DAMAGE_FALLOFF = 0.2, -- damage lost per chain jump
 	RESISTANCE_CAP = 75,
 	ARMOR_CONSTANT = 200, -- physical reduction = armor / (armor + constant * areaLevel)
 	ENEMY_HEALTH_PER_LEVEL = 0.18, -- compound growth per area level
