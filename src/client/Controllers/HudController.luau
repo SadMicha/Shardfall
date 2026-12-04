@@ -10,10 +10,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
-local Client: any = (script.Parent :: Instance).Parent
-local ClientState: any = require(Client.ClientState)
-local Kit = require(Client.UI.Kit)
-local Theme = require(Client.UI.Theme)
+local ClientState = require(script.Parent.Parent.ClientState)
+local Kit = require(script.Parent.Parent.UI.Kit)
+local Theme = require(script.Parent.Parent.UI.Theme)
 
 local Shared: any = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -26,7 +25,6 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local Enemies = (require :: any)(Shared.Data.Enemies) :: { [string]: Types.EnemyDef }
 local Potions = (require :: any)(Shared.Data.Potions) :: { [string]: Types.PotionDef }
 local Skills = (require :: any)(Shared.Data.Skills) :: { [string]: Types.SkillDef }
-local SignalModule = (require :: any)(Shared.Util.Signal) :: { new: () -> any }
 
 local colors = Theme.colors
 
@@ -72,6 +70,7 @@ local skillContainer: Frame
 local skillSlots: { Kit.IconSlot } = {}
 local dashSlot: Kit.IconSlot
 
+local toastGui: ScreenGui
 local toastArea: Frame
 local toastPool: Kit.Pool<Toast>
 local toastOrder = 0
@@ -102,13 +101,6 @@ local function activeCharacter(): Types.CharacterData?
 		return nil
 	end
 	return sync.profile.characters[sync.profile.activeCharacter]
-end
-
-local function ensureCombatSignal(): any
-	if ClientState.combatChanged == nil then
-		ClientState.combatChanged = SignalModule.new()
-	end
-	return ClientState.combatChanged
 end
 
 local function localPlayer(snapshot: SimTypes.Snapshot): SimTypes.SnapshotPlayer?
@@ -425,11 +417,15 @@ local function buildSkillBar()
 end
 
 local function buildToasts()
+	-- Own always-enabled ScreenGui above menus and windows: server warnings
+	-- ("level too low", "inventory full", ...) arrive while the HUD is hidden.
+	local toastRoot: Frame
+	toastGui, toastRoot = Kit.screenGui("Toasts", 100)
 	toastArea = Kit.container({
 		name = "Toasts",
 		size = UDim2.fromOffset(280, MAX_TOASTS * (TOAST_HEIGHT + 4)),
 		anchor = Vector2.new(0.5, 1),
-		parent = root,
+		parent = toastRoot,
 	})
 	Kit.list(toastArea, {
 		padding = 4,
@@ -538,7 +534,7 @@ local function updateCombat(snapshot: SimTypes.Snapshot, me: SimTypes.SnapshotPl
 	if value ~= inCombat then
 		inCombat = value
 		ClientState.inCombat = value
-		ensureCombatSignal():fire(value)
+		ClientState.combatChanged:fire(value)
 	end
 end
 
@@ -618,53 +614,50 @@ local function onRunState(state: Protocol.RunState)
 	if running and not wasRunning then
 		bossPhase = 1
 		bossFrame.Visible = false
-		toastPool.releaseAll()
-		table.clear(accumulating)
 		refreshLoadout()
 	elseif not running and inCombat then
 		inCombat = false
 		ClientState.inCombat = false
-		ensureCombatSignal():fire(false)
+		ClientState.combatChanged:fire(false)
 	end
 	updateVisibility()
 end
 
 local function onSimEvent(event: SimTypes.SimEvent)
-	local kind = event.kind
-	if kind == "Hit" then
+	if event.kind == "Hit" then
 		local id = ClientState.localPlayerId
 		if (event.targetKind == "Player" and event.target == id) or event.source == id then
 			lastHitAt = os.clock()
 		end
-	elseif kind == "ItemPickedUp" then
+	elseif event.kind == "ItemPickedUp" then
 		local item = event.item
 		local name = StatText.itemName(item)
 		local text = if item.rarity == "Common" then name else `{item.rarity} {name}`
 		showToast(text, Theme.rarityColor(item.rarity), nil)
-	elseif kind == "Gold" then
+	elseif event.kind == "Gold" then
 		accumulateToast("gold", event.amount, function(total: number): string
 			return `+{StatText.formatInt(total)} gold`
 		end, Theme.rarityColor("Rare"))
-	elseif kind == "Salvaged" then
+	elseif event.kind == "Salvaged" then
 		accumulateToast("dust", event.dust, function(total: number): string
 			return `+{StatText.formatInt(total)} dust`
 		end, colors.textDim)
-	elseif kind == "InventoryFull" then
+	elseif event.kind == "InventoryFull" then
 		warnOnce("Inventory full")
-	elseif kind == "XpGained" then
+	elseif event.kind == "XpGained" then
 		charLevel = event.level
 		charXp = event.xp
 		refreshXp()
-	elseif kind == "LevelUp" then
+	elseif event.kind == "LevelUp" then
 		if event.player == ClientState.localPlayerId then
 			charLevel = event.level
 			charXp = 0
 			refreshXp()
 			showToast(`Level {event.level}`, colors.text, nil)
 		end
-	elseif kind == "BossPhase" then
+	elseif event.kind == "BossPhase" then
 		bossPhase = event.phase
-	elseif kind == "Death" then
+	elseif event.kind == "Death" then
 		if event.boss then
 			bossFrame.Visible = false
 			showToast("Boss defeated", colors.text, nil)
@@ -702,7 +695,6 @@ function HudController.start()
 	buildToasts()
 	touchLayout = Kit.isTouchLayout()
 	applyLayout()
-	ensureCombatSignal()
 	ClientState.inCombat = false
 
 	connect(ClientState.profileChanged, refreshLoadout)
@@ -727,6 +719,9 @@ function HudController.destroy()
 	table.clear(cleanups)
 	if gui then
 		gui:Destroy()
+	end
+	if toastGui then
+		toastGui:Destroy()
 	end
 end
 

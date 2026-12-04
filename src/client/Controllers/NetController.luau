@@ -21,10 +21,24 @@ local NetController = {}
 
 local warnedDecode = false
 
+local RETRY_START = 2 -- seconds, doubled per failed attempt
+local RETRY_MAX = 30
+
+-- Remotes.get errors after its 15 s timeout; a slow-loading client keeps
+-- retrying with backoff instead of never connecting.
 local function event(name: Remotes.RemoteName): RemoteEvent
-	local remote = Remotes.get(name)
-	assert(remote:IsA("RemoteEvent"), `Remote {name} is not a RemoteEvent`)
-	return remote :: RemoteEvent
+	local backoff = RETRY_START
+	while true do
+		local ok, result = pcall(Remotes.get, name)
+		if ok then
+			local remote = result :: Instance
+			assert(remote:IsA("RemoteEvent"), `Remote {name} is not a RemoteEvent`)
+			return remote :: RemoteEvent
+		end
+		warn(`[Shardfall] remote {name} not available yet, retrying in {backoff}s: {result}`)
+		task.wait(backoff)
+		backoff = math.min(backoff * 2, RETRY_MAX)
+	end
 end
 
 local function onSnapshot(data: unknown)

@@ -14,8 +14,10 @@
 -- Publishes the predicted position and aim through World/LocalPlayer.
 
 local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
 local Classes = require(ReplicatedStorage.Shared.Data.Classes)
@@ -56,7 +58,27 @@ local TUNING = table.freeze({
 	HEARTBEAT = 0.5, -- seconds between reports when nothing changed
 	AUTO_AIM_RANGE = Config.BASIC_ATTACK_RANGE,
 	MOUSE_MIN_DIST = 0.05,
+	MENU_CLOSE_GRACE = 0.2, -- presses this soon after a menu closed belong to the menu
+	CORE_GUI_RETRIES = 10,
+	CORE_GUI_RETRY_DELAY = 0.5,
+	REMOTE_RETRY_START = 2, -- seconds, doubled per failed attempt
+	REMOTE_RETRY_MAX = 30,
 })
+
+-- CoreGui pieces that make no sense without a character (Chat stays).
+local CORE_GUI_OFF: { Enum.CoreGuiType } =
+	{ Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Backpack, Enum.CoreGuiType.Health }
+
+-- Gamepad buttons we act on even when the engine marked them processed
+-- (the default ControlModule may sink ButtonA for jumping), as long as no
+-- GUI object is selected for gamepad navigation.
+local GAMEPAD_ACTION_KEYS: { [Enum.KeyCode]: boolean } = {
+	[Enum.KeyCode.ButtonA] = true,
+	[Enum.KeyCode.ButtonB] = true,
+	[Enum.KeyCode.ButtonX] = true,
+	[Enum.KeyCode.ButtonY] = true,
+	[Enum.KeyCode.ButtonL1] = true,
+}
 
 local SKILL_KEYS: { [Enum.KeyCode]: number } = {
 	[Enum.KeyCode.Q] = 2,
@@ -92,6 +114,14 @@ local dashSpeed = 0
 local sendAccum = 0
 local lastSentX, lastSentY, lastSentAimX, lastSentAimY = math.huge, math.huge, 0, 0
 local lastSentAt = 0
+local menuClosedAt = -math.huge
+local aimEnemies: { SimTypes.SnapshotEnemy } = {}
+
+-- Auto-aim ignores sleeping packs (and anything not alive).
+local function skipEnemy(index: number): boolean
+	local e = aimEnemies[index]
+	return e == nil or e.dormant or e.health <= 0
+end
 
 ----------------------------------------------------------------------
 -- Profile / snapshot helpers
@@ -231,7 +261,8 @@ local function computeAim(range: number): (number, number, number?)
 	local snap = ClientState.snapshot :: Snapshot?
 	if snap then
 		local enemies = snap.enemies
-		local index = Interp.nearest(px, py, enemies :: any, range)
+		aimEnemies = enemies
+		local index = Interp.nearest(px, py, enemies :: any, range, skipEnemy)
 		if index then
 			local e = enemies[index]
 			local dx, dy = e.x - px, e.y - py
@@ -433,7 +464,7 @@ local function onRunState(state: RunState)
 	elseif wasRunning then
 		resetLocal()
 	end
-	Thumbstick.setEnabled(running)
+	Thumbstick.setEnabled(running and not ClientState.menuOpen)
 end
 
 local function onSnapshot(snap: Snapshot)
@@ -491,6 +522,15 @@ end
 
 local function onInputBegan(input: InputObject, processed: boolean)
 	if processed then
+		local sunkGamepadKey = GAMEPAD_ACTION_KEYS[input.KeyCode] == true
+			and GuiService.SelectedObject == nil
+		if not sunkGamepadKey then
+			return
+		end
+	end
+	-- Presses while a menu is open, or the press that closed it, never cast;
+	-- a key already down when the menu closed needs a fresh press.
+	if not canAct() or os.clock() - menuClosedAt < TUNING.MENU_CLOSE_GRACE then
 		return
 	end
 	local slot: number? = nil
@@ -535,11 +575,54 @@ end
 -- Lifecycle
 ----------------------------------------------------------------------
 
-function InputController.init()
-	-- No character: the default touch controls have nothing to drive.
+-- Remotes.get errors after its 15 s timeout: keep retrying with backoff.
+local function getRemote(name: Remotes.RemoteName): Instance
+	local backoff = TUNING.REMOTE_RETRY_START
+	while true do
+		local ok, result = pcall(Remotes.get, name)
+		if ok then
+			return result :: Instance
+		end
+		warn(`[Shardfall] remote {name} not available yet, retrying in {backoff}s: {result}`)
+		task.wait(backoff)
+		backoff = math.min(backoff * 2, TUNING.REMOTE_RETRY_MAX)
+	end
+end
+
+-- There is no character: turn off the Roblox defaults that assume one.
+local function disableCharacterDefaults()
 	pcall(function()
 		GuiService.TouchControlsEnabled = false
 	end)
+	-- CoreGui may not be registered yet right after join: retry briefly.
+	task.spawn(function()
+		for _ = 1, TUNING.CORE_GUI_RETRIES do
+			local ok = pcall(function()
+				for _, coreType in CORE_GUI_OFF do
+					StarterGui:SetCoreGuiEnabled(coreType, false)
+				end
+			end)
+			if ok then
+				return
+			end
+			task.wait(TUNING.CORE_GUI_RETRY_DELAY)
+		end
+	end)
+	-- The default ControlModule binds the left stick and ButtonA (jump).
+	task.spawn(function()
+		pcall(function()
+			local playerScripts = Players.LocalPlayer:WaitForChild("PlayerScripts", 10)
+			local module = playerScripts and playerScripts:WaitForChild("PlayerModule", 10)
+			if module and module:IsA("ModuleScript") then
+				local playerModule = (require :: any)(module)
+				playerModule:GetControls():Disable()
+			end
+		end)
+	end)
+end
+
+function InputController.init()
+	disableCharacterDefaults()
 	Thumbstick.init()
 	Thumbstick.setEnabled(false)
 	local fallback: AimMode = "Mouse"
@@ -588,9 +671,11 @@ function InputController.start()
 		tryDash()
 	end)
 	ClientState.menuOpenChanged:connect(function(open: boolean)
-		if open then
-			table.clear(held)
+		table.clear(held)
+		if not open then
+			menuClosedAt = os.clock()
 		end
+		Thumbstick.setEnabled(running and not open)
 	end)
 
 	local runState = ClientState.runState :: RunState?
@@ -605,9 +690,9 @@ function InputController.start()
 	RunService:BindToRenderStep(TUNING.RENDER_STEP, Enum.RenderPriority.Input.Value, step)
 
 	-- Last: these may yield until the server has created the remotes.
-	inputRemote = Remotes.get("Input") :: UnreliableRemoteEvent
-	castRemote = Remotes.get("CastSkill") :: RemoteEvent
-	dashRemote = Remotes.get("Dash") :: RemoteEvent
+	inputRemote = getRemote("Input") :: UnreliableRemoteEvent
+	castRemote = getRemote("CastSkill") :: RemoteEvent
+	dashRemote = getRemote("Dash") :: RemoteEvent
 end
 
 return InputController

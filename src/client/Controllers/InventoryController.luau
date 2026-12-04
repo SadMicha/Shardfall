@@ -12,10 +12,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
-local Client: any = (script.Parent :: Instance).Parent
-local ClientState: any = require(Client.ClientState)
-local Kit = require(Client.UI.Kit)
-local Theme = require(Client.UI.Theme)
+local ClientState = require(script.Parent.Parent.ClientState)
+local Kit = require(script.Parent.Parent.UI.Kit)
+local Theme = require(script.Parent.Parent.UI.Theme)
 
 local Shared: any = ReplicatedStorage:WaitForChild("Shared")
 local Inventory = require(ReplicatedStorage.Shared.Logic.Inventory)
@@ -39,11 +38,13 @@ local Potions = (require :: any)(Shared.Data.Potions) :: { [string]: Types.Potio
 local Rarities = (require :: any)(Shared.Data.Rarities) :: { [string]: Types.RarityDef }
 local Runes = (require :: any)(Shared.Data.Runes) :: { [string]: Types.RuneDef }
 local Skills = (require :: any)(Shared.Data.Skills) :: { [string]: Types.SkillDef }
-local SignalModule = (require :: any)(Shared.Util.Signal) :: { new: () -> any }
 
 local colors = Theme.colors
 
-local WINDOW_SIZE = UDim2.fromOffset(840, 372)
+local WINDOW_WIDTH = 840
+local WINDOW_HEIGHT = 372
+local WINDOW_MARGIN = 16
+local DETAIL_X = 164 + 8 * 50 + 7 * 4 + 8 -- right of the grid
 local CELL = 50
 local GRID_COLUMNS = 8
 local MAX_SOCKETS = 3
@@ -103,6 +104,12 @@ local InventoryController = {}
 local cleanups: { () -> () } = {}
 
 local window: Kit.Window
+local uiRoot: Frame
+local narrow = false
+local detailPanel: Frame
+local detailBack: Kit.Button
+local pickerPanel: Frame
+local pickerBack: Kit.Button
 local tabButtons: { [string]: Kit.Button } = {}
 local gearPage: Frame
 local skillsPage: Frame
@@ -142,20 +149,6 @@ local renderAll: () -> ()
 ----------------------------------------------------------------------
 -- Helpers
 ----------------------------------------------------------------------
-
-local function openPanelSignal(): any
-	if ClientState.openPanelRequested == nil then
-		ClientState.openPanelRequested = SignalModule.new()
-	end
-	return ClientState.openPanelRequested
-end
-
-local function combatSignal(): any
-	if ClientState.combatChanged == nil then
-		ClientState.combatChanged = SignalModule.new()
-	end
-	return ClientState.combatChanged
-end
 
 local function fire(name: Remotes.RemoteName, ...: any)
 	(Remotes.get(name) :: RemoteEvent):FireServer(...)
@@ -614,10 +607,12 @@ local function renderPicker(char: Types.CharacterData)
 	else
 		pickerTitle.Text = `Potion for slot {p.slot}`
 		local loadout = char.potions[p.slot]
-		local threshold = if loadout then loadout.threshold else 0.5
-		if loadout and loadout.potion ~= "" then
+		local filled = loadout ~= nil and loadout.potion ~= ""
+		-- A filled slot keeps its slider value; an empty one gets the potion's own default.
+		local keep = if loadout then loadout.threshold else Loadout.MIN_THRESHOLD
+		if filled then
 			addOption("Empty slot", "Remove the potion", colors.textDim, function()
-				fire("SetPotion", p.slot, "", threshold)
+				fire("SetPotion", p.slot, "", keep)
 			end)
 		end
 		local ids: { string } = {}
@@ -635,7 +630,13 @@ local function renderPicker(char: Types.CharacterData)
 			end
 			if not usedElsewhere and not (loadout and loadout.potion == id) then
 				addOption(def.name, def.description, Theme.color(def.color), function()
-					fire("SetPotion", p.slot, id, threshold)
+					local threshold = if filled then keep else def.defaultThreshold
+					fire(
+						"SetPotion",
+						p.slot,
+						id,
+						math.clamp(threshold, Loadout.MIN_THRESHOLD, Loadout.MAX_THRESHOLD)
+					)
 				end)
 			end
 		end
@@ -761,6 +762,40 @@ end
 -- Rendering
 ----------------------------------------------------------------------
 
+-- Wide: detail / picker sit beside the lists. Narrow (small phones): the
+-- window shrinks to the screen and they cover the lists while in use.
+local function updateOverlays()
+	local hasSelection = selectedUid ~= nil or selectedSlot ~= nil
+	detailPanel.Visible = not narrow or hasSelection
+	detailBack.frame.Visible = narrow
+	pickerPanel.Visible = not narrow or picker ~= nil
+	pickerBack.frame.Visible = narrow
+end
+
+local function applyLayout()
+	local design = Kit.designSize(uiRoot)
+	local width = math.min(WINDOW_WIDTH, design.X - WINDOW_MARGIN)
+	local height = math.min(WINDOW_HEIGHT, design.Y - WINDOW_MARGIN)
+	window.group.Size = UDim2.fromOffset(width, height)
+	narrow = width < WINDOW_WIDTH
+	local inner = width - 16
+	if narrow then
+		detailPanel.Position = UDim2.fromOffset(164, 0)
+		detailPanel.Size = UDim2.fromOffset(inner - 164, 309)
+		pickerPanel.Position = UDim2.fromOffset(0, 0)
+		pickerPanel.Size = UDim2.fromOffset(inner, 309)
+	else
+		detailPanel.Position = UDim2.fromOffset(DETAIL_X, 0)
+		detailPanel.Size = UDim2.fromOffset(224, 309)
+		pickerPanel.Position = UDim2.fromOffset(416, 0)
+		pickerPanel.Size = UDim2.fromOffset(408, 309)
+	end
+	local backRoom = if narrow then 36 else 0
+	detailScroller.Position = UDim2.fromOffset(0, backRoom)
+	detailScroller.Size = UDim2.new(1, 0, 1, -(Theme.minTouch + 6 + backRoom))
+	updateOverlays()
+end
+
 local function applyTab()
 	gearPage.Visible = currentTab == "Gear"
 	skillsPage.Visible = currentTab == "Skills"
@@ -783,6 +818,7 @@ renderAll = function()
 	else
 		renderSkills(char)
 	end
+	updateOverlays()
 end
 
 ----------------------------------------------------------------------
@@ -857,10 +893,30 @@ local function buildGearPage(body: Frame)
 	local detail = Kit.panel({
 		name = "Detail",
 		size = UDim2.fromOffset(224, 309),
-		position = UDim2.fromOffset(164 + gridWidth + 8, 0),
+		position = UDim2.fromOffset(DETAIL_X, 0),
 		color = colors.panelRaised,
 		padding = Theme.spacing.sm,
+		zIndex = 5,
 		parent = gearPage,
+	})
+	detailPanel = detail
+	-- Narrow screens show the detail panel over the grid; this goes back.
+	detailBack = Kit.button({
+		name = "Back",
+		text = "< Back",
+		textSize = Theme.textSize.small,
+		size = UDim2.fromOffset(80, 30),
+		position = UDim2.fromScale(1, 0),
+		anchor = Vector2.new(1, 0),
+		zIndex = 6,
+		visible = false,
+		onActivated = function()
+			selectedUid = nil
+			selectedSlot = nil
+			disarmSalvage()
+			renderAll()
+		end,
+		parent = detail,
 	})
 	detailScroller = Kit.scroller({
 		size = UDim2.new(1, 0, 1, -(Theme.minTouch + 6)),
@@ -1050,11 +1106,28 @@ local function buildSkillsPage(body: Frame)
 		position = UDim2.fromOffset(416, 0),
 		color = colors.panelRaised,
 		padding = Theme.spacing.sm,
+		zIndex = 5,
 		parent = skillsPage,
+	})
+	pickerPanel = right
+	pickerBack = Kit.button({
+		name = "Back",
+		text = "< Back",
+		textSize = Theme.textSize.small,
+		size = UDim2.fromOffset(80, 26),
+		position = UDim2.fromScale(1, 0),
+		anchor = Vector2.new(1, 0),
+		zIndex = 6,
+		visible = false,
+		onActivated = function()
+			picker = nil
+			renderAll()
+		end,
+		parent = right,
 	})
 	pickerTitle = Kit.label({
 		bold = true,
-		size = UDim2.new(1, 0, 0, 24),
+		size = UDim2.new(1, -88, 0, 24),
 		truncate = true,
 		parent = right,
 	})
@@ -1072,11 +1145,12 @@ end
 
 local function buildWindow()
 	local _, root = Kit.screenGui("Inventory", 30)
+	uiRoot = root
 	window = Kit.window({
 		name = "InventoryWindow",
 		parent = root,
 		title = "Inventory",
-		size = WINDOW_SIZE,
+		size = UDim2.fromOffset(WINDOW_WIDTH, WINDOW_HEIGHT),
 		onClose = function()
 			InventoryController.close()
 		end,
@@ -1101,6 +1175,11 @@ local function buildWindow()
 	buildGearPage(window.body)
 	buildSkillsPage(window.body)
 	applyTab()
+	applyLayout()
+	local connection = uiRoot:GetAttributeChangedSignal("DesignWidth"):Connect(applyLayout)
+	table.insert(cleanups, function()
+		connection:Disconnect()
+	end)
 end
 
 local function buildBag()
@@ -1167,20 +1246,22 @@ function InventoryController.close()
 end
 
 local function onInput(input: InputObject, processed: boolean)
-	if input.UserInputType == Enum.UserInputType.Keyboard then
-		if input.KeyCode == Enum.KeyCode.Escape then
-			InventoryController.close()
-		elseif
-			not processed and (input.KeyCode == Enum.KeyCode.I or input.KeyCode == Enum.KeyCode.Tab)
-		then
-			if window.isShown() then
-				InventoryController.close()
-			else
-				InventoryController.open("Gear")
-			end
-		end
-	elseif input.KeyCode == Enum.KeyCode.ButtonB then
+	local key = input.KeyCode
+	if key == Enum.KeyCode.ButtonB or key == Enum.KeyCode.Escape then
+		-- Escape also opens Roblox's own menu; it is only a secondary close key.
 		InventoryController.close()
+	elseif key == Enum.KeyCode.DPadUp or key == Enum.KeyCode.ButtonSelect then
+		if window.isShown() then
+			InventoryController.close()
+		else
+			InventoryController.open("Gear")
+		end
+	elseif key == Enum.KeyCode.I and not processed then
+		if window.isShown() then
+			InventoryController.close()
+		else
+			InventoryController.open("Gear")
+		end
 	end
 end
 
@@ -1188,10 +1269,7 @@ end
 -- Lifecycle
 ----------------------------------------------------------------------
 
-function InventoryController.init()
-	openPanelSignal()
-	combatSignal()
-end
+function InventoryController.init() end
 
 function InventoryController.start()
 	buildWindow()
@@ -1199,22 +1277,24 @@ function InventoryController.start()
 
 	track(ClientState.profileChanged, renderAll)
 	track(ClientState.runStateChanged, function(state: Protocol.RunState)
+		local wasRunning = phase == "Running"
 		phase = state.phase
-		if phase == "Running" and window.isShown() and ClientState.inCombat == true then
+		-- Never leave the window open while play resumes (menuOpen would disagree).
+		if phase == "Running" and not wasRunning and window.isShown() then
 			InventoryController.close()
 		end
 		disarmSalvage()
 		renderAll()
 		updateBag()
 	end)
-	track(combatSignal(), function(inCombat: boolean)
+	track(ClientState.combatChanged, function(inCombat: boolean)
 		if inCombat and window.isShown() and phase == "Running" then
 			InventoryController.close()
 		end
 		updateBag()
 	end)
 	track(ClientState.menuOpenChanged, updateBag)
-	track(openPanelSignal(), function(panel: string)
+	track(ClientState.openPanelRequested, function(panel: string)
 		InventoryController.open(if panel == "Skills" then "Skills" else "Gear")
 	end)
 

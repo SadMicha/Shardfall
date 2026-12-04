@@ -47,14 +47,15 @@ Theme.colors = table.freeze({
 
 -- One accent per damage type (concept: Fire ember, Cold frost, Lightning
 -- storm, Poison venom, Void violet). Physical is neutral grey.
-Theme.damageTypes = table.freeze({
+local damageTypes: { [string]: Color3 } = {
 	Physical = color(0xC8CCD6),
 	Fire = color(0xFF7A2E),
 	Cold = color(0x4FD8FF),
 	Lightning = color(0xFFD84A),
 	Poison = color(0x6BD44A),
 	Void = color(0x9B5CFF),
-})
+}
+Theme.damageTypes = table.freeze(table.clone(damageTypes))
 
 Theme.spacing = table.freeze({ xs = 4, sm = 8, md = 12, lg = 16 })
 
@@ -86,8 +87,7 @@ function Theme.rarityColor(rarity: string): Color3
 end
 
 function Theme.damageTypeColor(damageType: string): Color3
-	local colors: { [string]: Color3 } = Theme.damageTypes
-	return colors[damageType] or Theme.damageTypes.Physical
+	return damageTypes[damageType] or damageTypes.Physical
 end
 
 return Theme

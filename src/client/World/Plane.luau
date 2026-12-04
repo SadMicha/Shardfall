@@ -21,7 +21,7 @@ Plane.math = PlaneMath
 -- Fixed world Z of the layers. Sprites live in [-depth * Z_PER_DEPTH, 0]
 -- (depth <= 40 stays in front of the ground markers).
 Plane.Z = table.freeze({
-	far = -12, -- far backdrop (parallax)
+	far = -8, -- far backdrop (parallax)
 	back = -4, -- play-area ground panel
 	areas = -2.6, -- player ground areas
 	telegraphs = -2.4, -- red enemy markers (above areas)

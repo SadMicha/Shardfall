@@ -4,9 +4,12 @@
 -- Roblox-facing (cannot run under Lune). No external packages.
 --
 -- Scaling: Kit.screenGui returns the ScreenGui plus a `root` Frame. The root
--- carries a UIScale, so children are laid out in "design pixels" (a design
--- area of at least Theme.scale.reference) and look the same on a phone and
--- on a 4K monitor. ScreenInsets keeps everything out of notches / the top bar.
+-- carries a UIScale, so children are laid out in "design pixels" and look the
+-- same on a phone and on a 4K monitor. The scale is clamped to
+-- Theme.scale.min..max, so the design area is only ~Theme.scale.reference
+-- (880 x 400) on typical screens: below ~750 px viewport width it gets
+-- narrower. Wide panels must read Kit.designSize(root) and adapt.
+-- ScreenInsets keeps everything out of notches / the top bar.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -15,6 +18,8 @@ local UserInputService = game:GetService("UserInputService")
 local Theme = require(script.Parent.Theme)
 
 local colors = Theme.colors
+
+local BAR_EPSILON = 0.004
 
 ----------------------------------------------------------------------
 -- Types
@@ -535,6 +540,10 @@ function Kit.bar(opts: BarOptions): Bar
 		label = label,
 		setValue = function(fraction: number, instant: boolean?)
 			local f = math.clamp(fraction, 0, 1)
+			-- Ignore tiny changes (10 Hz snapshots) so no tween is created for them.
+			if math.abs(f - last) < BAR_EPSILON and not (f == 0 or f == 1) then
+				return
+			end
 			if f == last then
 				return
 			end
@@ -710,7 +719,7 @@ function Kit.iconSlot(opts: SlotOptions): IconSlot
 			cooldown.Visible = true
 			cooldownText.Visible = true
 			local fraction = math.clamp(remaining / total, 0, 1)
-			Kit.tween(cooldown, Kit.LINEAR_TICK, { Size = UDim2.fromScale(1, fraction) })
+			cooldown.Size = UDim2.fromScale(1, fraction)
 			local text = if remaining >= 10
 				then string.format("%d", math.ceil(remaining))
 				else string.format("%.1f", remaining)
@@ -997,6 +1006,18 @@ local function computeScale(size: Vector2): number
 	return math.clamp(s, Theme.scale.min, Theme.scale.max)
 end
 
+-- Size of the layout area in design pixels (what children of `root` see).
+-- Listen with root:GetAttributeChangedSignal("DesignWidth").
+function Kit.designSize(root: Frame): Vector2
+	local w = root:GetAttribute("DesignWidth") :: any
+	local h = root:GetAttribute("DesignHeight") :: any
+	local ref = Theme.scale.reference
+	return Vector2.new(
+		if type(w) == "number" and w > 0 then w else ref.X,
+		if type(h) == "number" and h > 0 then h else ref.Y
+	)
+end
+
 -- Creates a ScreenGui in PlayerGui and a scaled `root` Frame filling it.
 -- `insets`: "Core" (default) keeps content out of the Roblox top bar and
 -- device notches / home bar; "None" is full screen (backdrops only).
@@ -1036,6 +1057,8 @@ function Kit.screenGui(
 		local s = computeScale(gui.AbsoluteSize)
 		uiScale.Scale = s
 		root.Size = UDim2.fromScale(1 / s, 1 / s)
+		root:SetAttribute("DesignWidth", gui.AbsoluteSize.X / s)
+		root:SetAttribute("DesignHeight", gui.AbsoluteSize.Y / s)
 	end
 	update()
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)

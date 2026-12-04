@@ -22,7 +22,10 @@ type ProfileSync = Protocol.ProfileSync
 
 local TUNING = table.freeze({
 	RENDER_STEP = "ShardfallCamera",
-	FOV = 12, -- vertical degrees; narrow = almost orthographic
+	-- Vertical degrees. Narrow enough to read as 2D, wide enough that the
+	-- camera stays ~88 studs from the plane (far layer ~96) so low graphics
+	-- quality on phones does not clip the backdrop.
+	FOV = 22,
 	VIEW_HEIGHT = 34, -- studs visible vertically at Z = 0 (fixed: never zooms)
 	FOLLOW_RATE = 7, -- 1/s exponential follow
 	LOOK_AHEAD = 4, -- studs the view leads in the move direction
@@ -131,6 +134,8 @@ local function step(dt: number)
 	end
 
 	camera.CFrame = CFrame.new(camX + ox, centerY + oy, DISTANCE)
+	-- Streaming / level of detail centre on the look-at point on the plane.
+	camera.Focus = CFrame.new(camX, centerY, 0)
 end
 
 function CameraController.init()

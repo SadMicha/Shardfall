@@ -7,10 +7,9 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Client: any = (script.Parent :: Instance).Parent
-local ClientState: any = require(Client.ClientState)
-local Kit = require(Client.UI.Kit)
-local Theme = require(Client.UI.Theme)
+local ClientState = require(script.Parent.Parent.ClientState)
+local Kit = require(script.Parent.Parent.UI.Kit)
+local Theme = require(script.Parent.Parent.UI.Theme)
 
 local Shared: any = ReplicatedStorage:WaitForChild("Shared")
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
@@ -20,7 +19,6 @@ local Types = require(ReplicatedStorage.Shared.Types)
 
 local Classes = (require :: any)(Shared.Data.Classes) :: { [string]: Types.ClassDef }
 local Runs = (require :: any)(Shared.Data.Runs) :: { [string]: Types.RunDef }
-local SignalModule = (require :: any)(Shared.Util.Signal) :: { new: () -> any }
 
 local colors = Theme.colors
 
@@ -46,13 +44,6 @@ local resultRows: { [string]: TextLabel } = {}
 
 local phase: Protocol.RunPhase = "Menu"
 local pendingToken = 0
-
-local function openPanelSignal(): any
-	if ClientState.openPanelRequested == nil then
-		ClientState.openPanelRequested = SignalModule.new()
-	end
-	return ClientState.openPanelRequested
-end
 
 local function activeCharacter(): Types.CharacterData?
 	local sync = ClientState.profileSync :: Protocol.ProfileSync?
@@ -209,7 +200,7 @@ local function buildMenu()
 		size = half,
 		layoutOrder = 1,
 		onActivated = function()
-			openPanelSignal():fire("Inventory")
+			ClientState.openPanelRequested:fire("Inventory")
 		end,
 		parent = row,
 	})
@@ -219,7 +210,7 @@ local function buildMenu()
 		size = half,
 		layoutOrder = 2,
 		onActivated = function()
-			openPanelSignal():fire("Skills")
+			ClientState.openPanelRequested:fire("Skills")
 		end,
 		parent = row,
 	})
@@ -351,10 +342,6 @@ end
 ----------------------------------------------------------------------
 -- Lifecycle
 ----------------------------------------------------------------------
-
-function MenuController.init()
-	openPanelSignal()
-end
 
 function MenuController.start()
 	gui, root = Kit.screenGui("Menu", 20)
