@@ -1,0 +1,8 @@
+[package]
+name = "sadmicha/shardfall"
+version = "0.1.0"
+registry = "https://github.com/UpliftGames/wally-index"
+realm = "shared"
+
+[dependencies]
+# No packages yet. Add one only when a system needs it.
