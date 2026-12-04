@@ -1,0 +1,68 @@
+--!strict
+local TestKit = require("./lib/TestKit")
+local RateLimiter = require("../src/shared/Logic/RateLimiter")
+
+return function(t: TestKit.T)
+	t.test("allows a burst then rejects", function()
+		local rl = RateLimiter.new(1, 3)
+		t.expect(rl:allow("a", 0))
+		t.expect(rl:allow("a", 0))
+		t.expect(rl:allow("a", 0))
+		t.expect(not rl:allow("a", 0))
+	end)
+
+	t.test("refills at the given rate", function()
+		local rl = RateLimiter.new(2, 2)
+		rl:allow("a", 0)
+		rl:allow("a", 0)
+		t.expect(not rl:allow("a", 0.4))
+		t.expect(rl:allow("a", 0.5)) -- 1 token after 0.5s at 2/s
+		t.expect(not rl:allow("a", 0.5))
+	end)
+
+	t.test("refill is capped at burst", function()
+		local rl = RateLimiter.new(10, 2)
+		rl:allow("a", 0)
+		rl:allow("a", 0)
+		t.expect(rl:allow("a", 1000))
+		t.expect(rl:allow("a", 1000))
+		t.expect(not rl:allow("a", 1000))
+	end)
+
+	t.test("keys are independent", function()
+		local rl = RateLimiter.new(1, 1)
+		t.expect(rl:allow("a", 0))
+		t.expect(not rl:allow("a", 0))
+		t.expect(rl:allow("b", 0))
+		local tableKey = {}
+		t.expect(rl:allow(tableKey, 0))
+		t.expect(not rl:allow(tableKey, 0))
+	end)
+
+	t.test("forget resets a key", function()
+		local rl = RateLimiter.new(1, 1)
+		rl:allow("a", 0)
+		t.expect(not rl:allow("a", 0))
+		rl:forget("a")
+		t.expect(rl:allow("a", 0))
+	end)
+
+	t.test("clock going backwards does not grant tokens", function()
+		local rl = RateLimiter.new(1, 1)
+		rl:allow("a", 10)
+		t.expect(not rl:allow("a", 5))
+	end)
+
+	t.test("NaN time and nil key are rejected", function()
+		local rl = RateLimiter.new(1, 1)
+		t.expect(not rl:allow("a", 0 / 0))
+		t.expect(not rl:allow(nil, 0))
+		t.expect(rl:allow("a", 0))
+	end)
+
+	t.test("zero burst never allows", function()
+		local rl = RateLimiter.new(5, 0)
+		t.expect(not rl:allow("a", 0))
+		t.expect(not rl:allow("a", 100))
+	end)
+end
