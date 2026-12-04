@@ -175,7 +175,12 @@ function WorldController.init()
 
 	local pools: Effects.Pools = {
 		block = Pool.newParts("block", Pool.blockTemplate(), partsFolder, TUNING.WARM_BLOCKS),
-		ellipse = Pool.newParts("ellipse", Pool.ellipseTemplate(), partsFolder, TUNING.WARM_ELLIPSES),
+		ellipse = Pool.newParts(
+			"ellipse",
+			Pool.ellipseTemplate(),
+			partsFolder,
+			TUNING.WARM_ELLIPSES
+		),
 		labels = Pool.newLabels(anchor, TUNING.WARM_LABELS),
 	}
 	Backdrop.init(f)

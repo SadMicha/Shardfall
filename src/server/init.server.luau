@@ -8,6 +8,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Remotes = (require :: any)(ReplicatedStorage.Shared.Net.Remotes)
 
+-- Report signal handler errors as warnings instead of plain prints.
+local Signal = (require :: any)(ReplicatedStorage.Shared.Util.Signal)
+Signal.onError = warn
+
 -- Remotes must exist before any system's init() connects to them.
 Remotes.setupServer()
 

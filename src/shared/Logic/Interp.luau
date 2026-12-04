@@ -75,7 +75,12 @@ function Interp.lateral(
 end
 
 -- Unit vector, or (fallbackX, fallbackY) for a zero vector.
-function Interp.normalize(x: number, y: number, fallbackX: number, fallbackY: number): (number, number)
+function Interp.normalize(
+	x: number,
+	y: number,
+	fallbackX: number,
+	fallbackY: number
+): (number, number)
 	local m = math.sqrt(x * x + y * y)
 	if m < 1e-6 then
 		return fallbackX, fallbackY

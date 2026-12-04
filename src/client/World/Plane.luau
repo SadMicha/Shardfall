@@ -39,7 +39,13 @@ function Plane.sprite(x: number, y: number, lift: number, zBias: number?): CFram
 end
 
 -- Same with a rotation about the view axis (radians).
-function Plane.spriteRotated(x: number, y: number, lift: number, angle: number, zBias: number?): CFrame
+function Plane.spriteRotated(
+	x: number,
+	y: number,
+	lift: number,
+	angle: number,
+	zBias: number?
+): CFrame
 	local wx, wy, wz = PlaneMath.toWorld(x, y)
 	return CFrame.new(wx, wy + lift, wz + (zBias or 0)) * CFrame.Angles(0, 0, angle)
 end

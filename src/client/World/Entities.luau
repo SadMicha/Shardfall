@@ -114,8 +114,10 @@ local DEFAULT_PROJECTILE: ProjectileInfo =
 	{ color = Palette.damage.Physical, radius = 1, speed = 40, range = 40 }
 local DEFAULT_AREA_COLOR = Palette.damage.Cold -- "Linger" and unknown kinds
 
-local TINT_KEYS: { [Types.StatusKind]: number } = { Chill = 3, Burn = 4, Poison = 5, Shock = 6, Freeze = 2 }
-local KEY_TINTS: { [number]: Types.StatusKind } = { [3] = "Chill", [4] = "Burn", [5] = "Poison", [6] = "Shock" }
+local TINT_KEYS: { [Types.StatusKind]: number } =
+	{ Chill = 3, Burn = 4, Poison = 5, Shock = 6, Freeze = 2 }
+local KEY_TINTS: { [number]: Types.StatusKind } =
+	{ [3] = "Chill", [4] = "Burn", [5] = "Poison", [6] = "Shock" }
 local KEY_BASE, KEY_FLASH, KEY_FREEZE, KEY_DEAD = 0, 1, 2, 7
 
 ----------------------------------------------------------------------
@@ -284,9 +286,16 @@ local function enemyBaseColor(a: Actor): Color3
 	return color
 end
 
-local function newActor(id: number, isPlayer: boolean, def: string, x: number, y: number, t: number): Actor
+local function newActor(
+	id: number,
+	isPlayer: boolean,
+	def: string,
+	x: number,
+	y: number,
+	t: number
+): Actor
 	local p = P()
-	local width, height, radius
+	local width: number, height: number, radius: number
 	local boss, elite = false, false
 	if isPlayer then
 		width, height, radius = TUNING.PLAYER_WIDTH, TUNING.PLAYER_HEIGHT, Config.PLAYER_RADIUS
@@ -297,7 +306,8 @@ local function newActor(id: number, isPlayer: boolean, def: string, x: number, y
 		width = 2 * radius
 		height = width * TUNING.ENEMY_HEIGHT_RATIO
 	end
-	local body = Pool.acquire(p.block, Palette.white, Vector3.new(width, height, TUNING.THICKNESS), 0)
+	local body =
+		Pool.acquire(p.block, Palette.white, Vector3.new(width, height, TUNING.THICKNESS), 0)
 	local shadow = Pool.acquire(
 		p.ellipse,
 		Palette.shadow,
@@ -445,7 +455,12 @@ local function updateHpBar(a: Actor)
 	local width = math.max(TUNING.HP_BAR_MIN_WIDTH, a.width)
 	local back, fill = a.hpBack, a.hpFill
 	if back == nil or fill == nil then
-		back = Pool.acquire(p.block, Palette.hpBack, Vector3.new(width, TUNING.HP_BAR_HEIGHT, TUNING.THICKNESS), 0.15)
+		back = Pool.acquire(
+			p.block,
+			Palette.hpBack,
+			Vector3.new(width, TUNING.HP_BAR_HEIGHT, TUNING.THICKNESS),
+			0.15
+		)
 		fill = Pool.acquire(
 			p.block,
 			if a.elite then Palette.hpFillElite else Palette.hpFill,
@@ -482,7 +497,10 @@ local function drawActor(a: Actor, x: number, y: number)
 		else
 			staff.Transparency = 0
 			local side = if a.aimX >= 0 then 1 else -1
-			Pool.move(staff, Plane.sprite(x + side * (a.width / 2 + 0.25), y, a.height * 0.55, 0.01))
+			Pool.move(
+				staff,
+				Plane.sprite(x + side * (a.width / 2 + 0.25), y, a.height * 0.55, 0.01)
+			)
 		end
 	end
 	updateHpBar(a)
@@ -520,11 +538,25 @@ end
 -- Projectiles
 ----------------------------------------------------------------------
 
-local function newProjectile(kind: string, x: number, y: number, dx: number, dy: number, speed: number?, range: number?): Projectile
+local function newProjectile(
+	kind: string,
+	x: number,
+	y: number,
+	dx: number,
+	dy: number,
+	speed: number?,
+	range: number?
+): Projectile
 	local p = P()
 	local info = PROJECTILES[kind] or DEFAULT_PROJECTILE
 	local d = math.max(TUNING.PROJECTILE_MIN_SIZE, info.radius * 1.6)
-	local body = Pool.acquire(p.ellipse, info.color, Vector3.new(d, d, TUNING.THICKNESS), 0, Enum.Material.Neon)
+	local body = Pool.acquire(
+		p.ellipse,
+		info.color,
+		Vector3.new(d, d, TUNING.THICKNESS),
+		0,
+		Enum.Material.Neon
+	)
 	local shadow = Pool.acquire(
 		p.ellipse,
 		Palette.shadow,
@@ -579,9 +611,11 @@ local function newMarker(
 	local circle = shape == "Circle"
 	local pool = if circle then p.ellipse else p.block
 	local outerT = if isTelegraph then TUNING.TELEGRAPH_TRANSPARENCY else TUNING.AREA_TRANSPARENCY
-	local innerT = if isTelegraph then TUNING.TELEGRAPH_FILL_TRANSPARENCY else TUNING.AREA_FILL_TRANSPARENCY
+	local innerT = if isTelegraph
+		then TUNING.TELEGRAPH_FILL_TRANSPARENCY
+		else TUNING.AREA_FILL_TRANSPARENCY
 	local z = if isTelegraph then Plane.Z.telegraphs else Plane.Z.areas
-	local outer, inner
+	local outer: BasePart, inner: BasePart
 	if circle then
 		outer = Pool.acquire(pool, color, Plane.ellipseSize(radius, TUNING.THICKNESS), outerT)
 		inner = Pool.acquire(pool, color, Plane.ellipseSize(0.01, TUNING.THICKNESS), innerT)
@@ -688,9 +722,27 @@ local function setPortal(open: boolean, x: number, y: number)
 	local p = P()
 	if open then
 		portal = {
-			ring = Pool.acquire(p.ellipse, Palette.portal, Plane.ellipseSize(TUNING.PORTAL_RADIUS, TUNING.THICKNESS), 0.6, Enum.Material.Neon),
-			body = Pool.acquire(p.ellipse, Palette.portal, TUNING.PORTAL_SIZE, 0.15, Enum.Material.Neon),
-			core = Pool.acquire(p.ellipse, Palette.portalCore, TUNING.PORTAL_CORE, 0.1, Enum.Material.Neon),
+			ring = Pool.acquire(
+				p.ellipse,
+				Palette.portal,
+				Plane.ellipseSize(TUNING.PORTAL_RADIUS, TUNING.THICKNESS),
+				0.6,
+				Enum.Material.Neon
+			),
+			body = Pool.acquire(
+				p.ellipse,
+				Palette.portal,
+				TUNING.PORTAL_SIZE,
+				0.15,
+				Enum.Material.Neon
+			),
+			core = Pool.acquire(
+				p.ellipse,
+				Palette.portalCore,
+				TUNING.PORTAL_CORE,
+				0.1,
+				Enum.Material.Neon
+			),
 		}
 	else
 		local v = portal
@@ -879,12 +931,18 @@ end
 -- Events
 ----------------------------------------------------------------------
 
-local function damageNumber(x: number, y: number, lift: number, ev: SimTypes.HitEvent, isLocalTarget: boolean)
+local function damageNumber(
+	x: number,
+	y: number,
+	lift: number,
+	ev: SimTypes.HitEvent,
+	isLocalTarget: boolean
+)
 	if ev.dot and Effects.quality() <= 1 then
 		return
 	end
 	local wx, wy, wz = Plane.worldPoint(x, y, lift + TUNING.NUMBER_LIFT)
-	local color, scale
+	local color: Color3, scale: number
 	if isLocalTarget then
 		color, scale = Palette.playerDamage, 0.9
 	elseif ev.crit then
@@ -894,11 +952,20 @@ local function damageNumber(x: number, y: number, lift: number, ev: SimTypes.Hit
 	else
 		color, scale = Palette.white, 1
 	end
-	Effects.number(wx, wy, wz, if ev.crit then `{ev.amount}!` else tostring(ev.amount), color, scale)
+	Effects.number(
+		wx,
+		wy,
+		wz,
+		if ev.crit then `{ev.amount}!` else tostring(ev.amount),
+		color,
+		scale
+	)
 end
 
 local function onHit(ev: SimTypes.HitEvent)
-	local target: Actor? = if ev.targetKind == "Enemy" then enemies[ev.target] else players[ev.target]
+	local target: Actor? = if ev.targetKind == "Enemy"
+		then enemies[ev.target]
+		else players[ev.target]
 	if target == nil then
 		return
 	end
@@ -969,11 +1036,31 @@ local function onCast(ev: SimTypes.CastEvent)
 end
 
 -- Afterimages along a dash from (x, y) along (dirX, dirY) for `distance`.
-local function dashGhosts(x: number, y: number, dirX: number, dirY: number, distance: number, color: Color3)
+local function dashGhosts(
+	x: number,
+	y: number,
+	dirX: number,
+	dirY: number,
+	distance: number,
+	color: Color3
+)
 	for i = 0, 2 do
 		local k = i / 3
-		local wx, wy, wz = Plane.worldPoint(x + dirX * distance * k, y + dirY * distance * k, TUNING.PLAYER_HEIGHT / 2)
-		Effects.ghost(wx, wy, wz - 0.01, TUNING.PLAYER_WIDTH, TUNING.PLAYER_HEIGHT, color, 0.25 + 0.05 * i, 0.55)
+		local wx, wy, wz = Plane.worldPoint(
+			x + dirX * distance * k,
+			y + dirY * distance * k,
+			TUNING.PLAYER_HEIGHT / 2
+		)
+		Effects.ghost(
+			wx,
+			wy,
+			wz - 0.01,
+			TUNING.PLAYER_WIDTH,
+			TUNING.PLAYER_HEIGHT,
+			color,
+			0.25 + 0.05 * i,
+			0.55
+		)
 	end
 end
 
@@ -1167,7 +1254,20 @@ function Entities.onEvent(ev: SimEvent, at: number)
 		local d = drops[e.drop]
 		if d then
 			local wx, wy, wz = Plane.worldPoint(d.x, d.y, TUNING.DROP_LIFT)
-			Effects.pulse(wx, wy, wz + Plane.Z.fx, Palette.dust, 0.5, 0.5, 2.2, 2.2, 0.3, 0.2, 1, true)
+			Effects.pulse(
+				wx,
+				wy,
+				wz + Plane.Z.fx,
+				Palette.dust,
+				0.5,
+				0.5,
+				2.2,
+				2.2,
+				0.3,
+				0.2,
+				1,
+				true
+			)
 		end
 		removeDrop(e.drop)
 	elseif kind == "EliteActivated" then

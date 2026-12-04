@@ -9,7 +9,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local function rgb(hex: number): Color3
-	return Color3.fromRGB(bit32.band(bit32.rshift(hex, 16), 255), bit32.band(bit32.rshift(hex, 8), 255), bit32.band(hex, 255))
+	return Color3.fromRGB(
+		bit32.band(bit32.rshift(hex, 16), 255),
+		bit32.band(bit32.rshift(hex, 8), 255),
+		bit32.band(hex, 255)
+	)
 end
 
 local Palette = {}

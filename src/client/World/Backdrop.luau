@@ -76,7 +76,13 @@ function Backdrop.init(parent: Instance)
 	end
 end
 
-local function show(part: BasePart, color: Color3, size: Vector3, cframe: CFrame, transparency: number?)
+local function show(
+	part: BasePart,
+	color: Color3,
+	size: Vector3,
+	cframe: CFrame,
+	transparency: number?
+)
 	part.Color = color
 	part.Size = size
 	part.CFrame = cframe
@@ -149,7 +155,9 @@ function Backdrop.build(width: number, depth: number, seed: number)
 		local h = rng:NextNumber(6, 16)
 		prop.baseX = -TUNING.HILL_MARGIN + (i - 0.5) / #hills * span + rng:NextNumber(-6, 6)
 		prop.y = bandTop + h / 2 - 1
-		prop.part.Color = if i % 2 == 0 then Palette.backdrop.farHills else Palette.backdrop.farHillsAlt
+		prop.part.Color = if i % 2 == 0
+			then Palette.backdrop.farHills
+			else Palette.backdrop.farHillsAlt
 		prop.part.Size = Vector3.new(w, h, T)
 		prop.part.Transparency = 0
 	end
@@ -210,7 +218,9 @@ function Backdrop.build(width: number, depth: number, seed: number)
 		local h = rng:NextNumber(2.5, 6)
 		prop.baseX = -TUNING.TUFT_MARGIN + (i - 0.5) / #tufts * fspan + rng:NextNumber(-4, 4)
 		prop.y = -TUNING.GROUND_BELOW + h / 2 - 1
-		prop.part.Color = if i % 3 == 0 then Palette.backdrop.foregroundAlt else Palette.backdrop.foreground
+		prop.part.Color = if i % 3 == 0
+			then Palette.backdrop.foregroundAlt
+			else Palette.backdrop.foreground
 		prop.part.Size = Vector3.new(w, h, T)
 		prop.part.Transparency = 0
 	end

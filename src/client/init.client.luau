@@ -2,6 +2,14 @@
 -- Shardfall client entry point. Same two-phase bootstrap as the server:
 -- a controller that fails is logged and skipped.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- Report signal handler errors as warnings instead of plain prints.
+local Signal = (require :: any)(
+	ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("Signal")
+)
+Signal.onError = warn
+
 local Controllers = script:FindFirstChild("Controllers")
 
 local names: { string } = {}

@@ -157,7 +157,7 @@ function Pool.newLabels(anchor: BasePart, warm: number): LabelPool
 	for i = 1, warm do
 		local copy = gui:Clone()
 		copy.Parent = anchor
-		pool.free[i] = { gui = copy, label = copy:FindFirstChild("Text") :: TextLabel }
+		pool.free[i] = { gui = copy, label = (copy:FindFirstChild("Text") :: any) :: TextLabel }
 	end
 	pool.created = warm
 	return pool
@@ -173,7 +173,7 @@ function Pool.acquireLabel(pool: LabelPool): Label
 		local copy = pool.template:Clone()
 		copy.Parent = pool.parent
 		pool.created += 1
-		item = { gui = copy, label = copy:FindFirstChild("Text") :: TextLabel }
+		item = { gui = copy, label = (copy:FindFirstChild("Text") :: any) :: TextLabel }
 	end
 	assert(item, "unreachable")
 	item.gui.Enabled = true

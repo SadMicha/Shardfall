@@ -100,7 +100,12 @@ local function step(dt: number)
 		centerY = arenaDepth * Plane.DEPTH_SCALE / 2 + TUNING.CENTER_LIFT
 		local targetX = arenaWidth / 2
 		if LocalPlayer.hasPosition then
-			lead = Interp.approach(lead, LocalPlayer.moveX * TUNING.LOOK_AHEAD, TUNING.LOOK_AHEAD_RATE, dt)
+			lead = Interp.approach(
+				lead,
+				LocalPlayer.moveX * TUNING.LOOK_AHEAD,
+				TUNING.LOOK_AHEAD_RATE,
+				dt
+			)
 			targetX = LocalPlayer.x + LocalPlayer.offsetX + lead
 		end
 		targetX = Plane.math.clampCamera(targetX, halfWidth, arenaWidth)

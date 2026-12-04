@@ -128,9 +128,12 @@ return function(t: TestKit.T)
 		local pts = { { x = 10, y = 0 }, { x = 3, y = 4 }, { x = 50, y = 0 } }
 		t.equal(Interp.nearest(0, 0, pts, 28), 2)
 		t.equal(Interp.nearest(0, 0, pts, 4), nil)
-		t.equal(Interp.nearest(0, 0, pts, 28, function(i)
-			return i == 2
-		end), 1)
+		t.equal(
+			Interp.nearest(0, 0, pts, 28, function(i)
+				return i == 2
+			end),
+			1
+		)
 		t.equal(Interp.nearest(0, 0, {}, 28), nil)
 	end)
 

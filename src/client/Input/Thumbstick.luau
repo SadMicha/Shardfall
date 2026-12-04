@@ -5,9 +5,10 @@
 -- Independent of the default PlayerModule (there is no character).
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
-local Interp = require(game:GetService("ReplicatedStorage").Shared.Logic.Interp)
+local Interp = require(ReplicatedStorage.Shared.Logic.Interp)
 
 local TUNING = table.freeze({
 	ZONE_MAX_X = 0.45, -- share of the screen width where a stick may start
@@ -83,7 +84,11 @@ local function onStarted(input: InputObject, processed: boolean)
 	if p.X > size.X * TUNING.ZONE_MAX_X or p.Y < size.Y * TUNING.ZONE_MIN_Y then
 		return
 	end
-	radius = math.clamp(math.min(size.X, size.Y) * TUNING.RADIUS_SHARE, TUNING.RADIUS_MIN, TUNING.RADIUS_MAX)
+	radius = math.clamp(
+		math.min(size.X, size.Y) * TUNING.RADIUS_SHARE,
+		TUNING.RADIUS_MIN,
+		TUNING.RADIUS_MAX
+	)
 	activeTouch = input
 	centerX, centerY = p.X, p.Y
 	vecX, vecY = 0, 0
@@ -132,12 +137,18 @@ function Thumbstick.init()
 	gui, base, knob = screen, b, k
 
 	table.insert(connections, UserInputService.TouchStarted:Connect(onStarted))
-	table.insert(connections, UserInputService.TouchMoved:Connect(function(input: InputObject)
-		onMoved(input)
-	end))
-	table.insert(connections, UserInputService.TouchEnded:Connect(function(input: InputObject)
-		onEnded(input)
-	end))
+	table.insert(
+		connections,
+		UserInputService.TouchMoved:Connect(function(input: InputObject)
+			onMoved(input)
+		end)
+	)
+	table.insert(
+		connections,
+		UserInputService.TouchEnded:Connect(function(input: InputObject)
+			onEnded(input)
+		end)
+	)
 end
 
 -- Active only while playing on a touch screen.

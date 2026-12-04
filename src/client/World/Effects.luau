@@ -164,7 +164,16 @@ function Effects.groundPulse(
 end
 
 -- A flat rectangle (dash afterimage, body flash) that fades in place.
-function Effects.ghost(x: number, y: number, z: number, w: number, h: number, color: Color3, life: number, a0: number)
+function Effects.ghost(
+	x: number,
+	y: number,
+	z: number,
+	w: number,
+	h: number,
+	color: Color3,
+	life: number,
+	a0: number
+)
 	local p = pools
 	if p == nil or not canSpawnParts(1) then
 		return
@@ -179,7 +188,14 @@ function Effects.ghost(x: number, y: number, z: number, w: number, h: number, co
 end
 
 -- Stylised death: `count` shards burst out of world (x, y, z) and fade.
-function Effects.shatter(x: number, y: number, z: number, color: Color3, size: number, count: number)
+function Effects.shatter(
+	x: number,
+	y: number,
+	z: number,
+	color: Color3,
+	size: number,
+	count: number
+)
 	local p = pools
 	if p == nil then
 		return
@@ -188,7 +204,12 @@ function Effects.shatter(x: number, y: number, z: number, color: Color3, size: n
 	n = math.min(n, TUNING.PART_CAP[quality] - liveParts)
 	for _ = 1, n do
 		local s = size * rng:NextNumber(0.25, 0.5)
-		local part = Pool.acquire(p.block, color, Vector3.new(s, s * rng:NextNumber(0.8, 1.6), TUNING.THICKNESS), 0)
+		local part = Pool.acquire(
+			p.block,
+			color,
+			Vector3.new(s, s * rng:NextNumber(0.8, 1.6), TUNING.THICKNESS),
+			0
+		)
 		local e = newEffect(KIND_SHARD, TUNING.SHARD_LIFE * rng:NextNumber(0.8, 1.2))
 		e.part, e.pool = part, p.block
 		e.x = x + rng:NextNumber(-0.3, 0.3) * size
@@ -252,7 +273,11 @@ function Effects.update(dt: number)
 			local k = e.t / e.life
 			if e.kind == KIND_PULSE then
 				local part = e.part :: BasePart
-				part.Size = Vector3.new(e.w0 + (e.w1 - e.w0) * k, e.h0 + (e.h1 - e.h0) * k, TUNING.THICKNESS)
+				part.Size = Vector3.new(
+					e.w0 + (e.w1 - e.w0) * k,
+					e.h0 + (e.h1 - e.h0) * k,
+					TUNING.THICKNESS
+				)
 				part.Transparency = e.a0 + (e.a1 - e.a0) * k
 				Pool.move(part, CFrame.new(e.x, e.y, e.z))
 			elseif e.kind == KIND_SHARD then
@@ -265,10 +290,13 @@ function Effects.update(dt: number)
 				Pool.move(part, CFrame.new(e.x, e.y, e.z) * CFrame.Angles(0, 0, e.rot))
 			else
 				local item = e.label :: Label
-				local pop = if e.t < TUNING.NUMBER_POP then 1 + 0.5 * (1 - e.t / TUNING.NUMBER_POP) else 1
+				local pop = if e.t < TUNING.NUMBER_POP
+					then 1 + 0.5 * (1 - e.t / TUNING.NUMBER_POP)
+					else 1
 				local s = e.scale * pop
 				item.gui.Size = UDim2.fromScale(TUNING.NUMBER_SIZE.X * s, TUNING.NUMBER_SIZE.Y * s)
-				item.gui.StudsOffsetWorldSpace = Vector3.new(e.x, e.y + TUNING.NUMBER_RISE * math.sqrt(k), e.z)
+				item.gui.StudsOffsetWorldSpace =
+					Vector3.new(e.x, e.y + TUNING.NUMBER_RISE * math.sqrt(k), e.z)
 				local fade = math.clamp((k - 0.6) / 0.4, 0, 1)
 				item.label.TextTransparency = fade
 				item.label.TextStrokeTransparency = 0.2 + 0.8 * fade
