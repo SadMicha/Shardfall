@@ -1250,13 +1250,11 @@ local function onInput(input: InputObject, processed: boolean)
 	if key == Enum.KeyCode.ButtonB or key == Enum.KeyCode.Escape then
 		-- Escape also opens Roblox's own menu; it is only a secondary close key.
 		InventoryController.close()
-	elseif key == Enum.KeyCode.DPadUp or key == Enum.KeyCode.ButtonSelect then
-		if window.isShown() then
-			InventoryController.close()
-		else
-			InventoryController.open("Gear")
-		end
-	elseif key == Enum.KeyCode.I and not processed then
+	elseif
+		key == Enum.KeyCode.DPadUp
+		or key == Enum.KeyCode.ButtonSelect
+		or (key == Enum.KeyCode.I and not processed)
+	then
 		if window.isShown() then
 			InventoryController.close()
 		else
