@@ -53,6 +53,8 @@ local MAX_UID_LENGTH = 64
 local MAX_ID_LENGTH = 64
 -- The same Notify text is not repeated to a player more often than this.
 local NOTIFY_REPEAT_SECONDS = 1.5
+-- syncSoon() sends at most one ProfileSync per player this often.
+local SYNC_THROTTLE_SECONDS = 2
 
 -- Mirrors of Types.GearSlot / Types.LootFilter for runtime checks.
 local GEAR_SLOTS: { Types.GearSlot } =
@@ -81,6 +83,8 @@ local RunSystem: RunSystemApi? = nil
 local readyPlayers: { [Player]: boolean } = {}
 local pendingSync: { [Player]: boolean } = {}
 local syncScheduled = false
+local lastSyncAt: { [Player]: number } = {}
+local throttledSync: { [Player]: boolean } = {}
 local lastNotify: { [Player]: { [string]: number } } = {}
 
 ----------------------------------------------------------------------
@@ -145,6 +149,9 @@ local function flushSyncs()
 				local sync = buildSync(profile)
 				if sync then
 					RemoteGuard.fire("ProfileSync", player, sync)
+					lastSyncAt[player] = os.clock()
+					-- This sync covers any throttled one still waiting.
+					throttledSync[player] = nil
 				end
 			end
 		end
@@ -159,6 +166,24 @@ function PlayerSystem.sync(player: Player)
 		syncScheduled = true
 		task.defer(flushSyncs)
 	end
+end
+
+-- Throttled sync for frequent, low-value changes (gold, xp): the client
+-- already sees those numbers in its private SimEvents. Sends at most one
+-- ProfileSync per SYNC_THROTTLE_SECONDS per player; one delayed thread per
+-- player at most.
+function PlayerSystem.syncSoon(player: Player)
+	if throttledSync[player] then
+		return
+	end
+	throttledSync[player] = true
+	local wait = math.max(0, (lastSyncAt[player] or 0) + SYNC_THROTTLE_SECONDS - os.clock())
+	task.delay(wait, function()
+		if throttledSync[player] then
+			throttledSync[player] = nil
+			PlayerSystem.sync(player)
+		end
+	end)
 end
 
 local function runSystem(): RunSystemApi
@@ -390,8 +415,10 @@ end
 
 function PlayerSystem.init()
 	Players.CharacterAutoLoads = false
-	RunSystem = (require :: any)(script.Parent.RunSystem) :: RunSystemApi
+	-- The hook first: nothing below may keep new profiles from getting their
+	-- starter weapon (DataSystem also refuses new profiles without a hook).
 	DataSystem.onNewProfile = onNewProfile
+	RunSystem = (require :: any)(script.Parent.RunSystem) :: RunSystemApi
 end
 
 function PlayerSystem.start()
@@ -415,6 +442,8 @@ function PlayerSystem.start()
 		readyPlayers[player] = nil
 		pendingSync[player] = nil
 		lastNotify[player] = nil
+		lastSyncAt[player] = nil
+		throttledSync[player] = nil
 	end)
 end
 

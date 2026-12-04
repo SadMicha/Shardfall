@@ -73,6 +73,8 @@ local KICK_CORRUPT = "Your Shardfall save could not be read. Nothing was changed
 local KICK_SAVE_INVALID = "Shardfall hit an error while saving, so your last good save was "
 	.. "kept. Please rejoin."
 local KICK_LOCK_LOST = "Your Shardfall save was opened on another server. Please rejoin."
+local KICK_NOT_READY = "This Shardfall server is not ready to create new characters, so "
+	.. "nothing was saved. Please rejoin in a minute."
 
 ----------------------------------------------------------------------
 -- Store abstraction (real DataStore or in-memory Studio mock)
@@ -440,10 +442,16 @@ local function load(session: Session)
 				return
 			end
 		else
+			-- Same as a hook error: saving now would store a profile without its
+			-- starter items forever. The player stays "new" and retries on rejoin.
 			log(
-				`{session.key}: ERROR onNewProfile is not set; this new profile gets NO `
-					.. "starter items. The item system must set DataSystem.onNewProfile in init()."
+				`{session.key}: ERROR onNewProfile is not set (did PlayerSystem.init fail?); `
+					.. "refusing to create the profile; nothing saved."
 			)
+			kick(player, KICK_NOT_READY)
+			releaseLockOnly(session)
+			session.state = "released"
+			return
 		end
 		if session.leaving or shuttingDown then
 			-- The hook may have yielded while the player left: write nothing, so
@@ -802,10 +810,12 @@ function DataSystem.start()
 	task.spawn(autosaveLoop)
 end
 
--- The live profile (mutate it, then markDirty). nil until loaded.
+-- The live profile (mutate it, then markDirty). nil until loaded and
+-- announced (profileLoaded fired): only then is profileReleasing guaranteed
+-- to fire before the final save, so nothing may touch it earlier.
 function DataSystem.getProfile(player: Player): PlayerProfile?
 	local session = sessions[player]
-	if session and session.state == "active" then
+	if session and session.state == "active" and session.announced then
 		return session.profile
 	end
 	return nil
@@ -830,7 +840,11 @@ function DataSystem.waitForProfile(player: Player, timeout: number?): PlayerProf
 			return profile
 		end
 		local session = sessions[player]
-		if player.Parent == nil or (session and session.state ~= "loading") then
+		-- "active" but not yet announced: a new profile's first save is running.
+		if
+			player.Parent == nil
+			or (session and session.state ~= "loading" and session.state ~= "active")
+		then
 			return nil
 		end
 		task.wait(0.1)

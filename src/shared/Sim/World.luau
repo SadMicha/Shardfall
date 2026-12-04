@@ -321,8 +321,17 @@ function World.step(self: World, dt: number)
 	compact(s.drops, dropDone)
 end
 
+-- Shared (frozen) result when nothing happened, so idle worlds allocate
+-- nothing per frame.
+local NO_EVENTS: { SimTypes.SimEvent } = table.freeze({}) :: any
+
+-- Returns the events since the last drain. Callers must treat the result as
+-- read-only: when empty it is a shared frozen table.
 function World.drainEvents(self: World): { SimTypes.SimEvent }
 	local events = self.state.events
+	if #events == 0 then
+		return NO_EVENTS
+	end
 	self.state.events = {}
 	return events
 end

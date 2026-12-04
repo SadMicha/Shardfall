@@ -13,8 +13,20 @@ local RateLimiter = require(ReplicatedStorage.Shared.Logic.RateLimiter)
 type RemoteName = Remotes.RemoteName
 type RateLimiterT = RateLimiter.RateLimiter
 
+-- Abuse response. Deliberately loose: a laggy honest client that flushes a
+-- burst of queued Input packets drops tens per window, not hundreds.
+local ABUSE = table.freeze({
+	WINDOW = 10, -- seconds
+	WARN_DROPS = 200, -- drops in one window -> one warning per window
+	KICK_DROPS = 1000, -- drops in one window -> kick
+})
+local KICK_MESSAGE = "Disconnected: too many invalid requests."
+
+type DropWindow = { start: number, count: number, warned: boolean, kicked: boolean }
+
 local limiters: { [string]: RateLimiterT } = {}
 local dropCounts: { [Player]: number } = {}
+local dropWindows: { [Player]: DropWindow } = {}
 local cleanupConnected = false
 
 local function ensureCleanup()
@@ -24,14 +36,40 @@ local function ensureCleanup()
 	cleanupConnected = true
 	Players.PlayerRemoving:Connect(function(player)
 		dropCounts[player] = nil
+		dropWindows[player] = nil
 		for _, limiter in limiters do
 			limiter:forget(player)
 		end
 	end)
 end
 
-local function drop(player: Player)
+local function drop(player: Player, name: string)
 	dropCounts[player] = (dropCounts[player] or 0) + 1
+	local now = os.clock()
+	local window = dropWindows[player]
+	if window == nil then
+		window = { start = now, count = 0, warned = false, kicked = false }
+		dropWindows[player] = window
+	elseif now - window.start > ABUSE.WINDOW then
+		window.start, window.count, window.warned = now, 0, false
+	end
+	window.count += 1
+	if window.count >= ABUSE.KICK_DROPS then
+		if not window.kicked then
+			window.kicked = true
+			warn(
+				`[RemoteGuard] kicking {player.Name} ({player.UserId}): {window.count} dropped `
+					.. `requests in {ABUSE.WINDOW}s (last: {name})`
+			)
+			player:Kick(KICK_MESSAGE)
+		end
+	elseif window.count >= ABUSE.WARN_DROPS and not window.warned then
+		window.warned = true
+		warn(
+			`[RemoteGuard] {player.Name} ({player.UserId}): {window.count} dropped requests `
+				.. `in {ABUSE.WINDOW}s (last: {name})`
+		)
+	end
 end
 
 local RemoteGuard = {}
@@ -62,12 +100,12 @@ function RemoteGuard.on(
 			return
 		end
 		if not limiter:allow(player, os.clock()) then
-			drop(player)
+			drop(player, name)
 			return
 		end
 		local okValidate, valid = pcall(validate, ...)
 		if not okValidate or valid ~= true then
-			drop(player)
+			drop(player, name)
 			return
 		end
 		local okHandler, err = xpcall(handler, debug.traceback, player, ...)

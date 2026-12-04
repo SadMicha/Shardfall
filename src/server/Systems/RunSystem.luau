@@ -6,7 +6,12 @@
 --
 -- Phases per player: "Menu" (no run) -> StartRun -> "Running" ->
 -- "Completed" | "Failed" -> LeaveRun (Menu) or StartRun (new run).
--- LeaveRun during "Running" abandons the run (progress already gained is kept).
+-- LeaveRun during "Running" abandons the run (progress already gained is
+-- kept); a new run can then only start after TUNING.RESTART_COOLDOWN, so
+-- abandoning is not a free full heal / reroll. Restarting from Completed or
+-- Failed is instant. A Completed run keeps simulating for
+-- TUNING.COMPLETED_GRACE seconds (to collect boss drops), then freezes until
+-- the player leaves or restarts.
 --
 -- Runs are keyed by a Run object holding a list of members, not by player:
 -- a party is "add more members to the same Run". The vertical slice puts
@@ -46,6 +51,7 @@ type PlayerProfile = Types.PlayerProfile
 type PlayerSystemApi = {
 	mintUid: () -> string,
 	sync: (player: Player) -> (),
+	syncSoon: (player: Player) -> (),
 	notify: (player: Player, message: string, kind: Protocol.NotifyKind) -> (),
 	isReady: (player: Player) -> boolean,
 }
@@ -68,13 +74,18 @@ type Run = {
 	endTime: number?, -- world time when the run ended (summary seconds)
 }
 
+local TUNING = table.freeze({
+	MAX_STEPS_PER_FRAME = 5, -- catch-up cap; the rest of a backlog is dropped
+	RESTART_COOLDOWN = 10, -- seconds after abandoning a Running run
+	COMPLETED_GRACE = 20, -- seconds a Completed run keeps simulating
+	-- Generous bounds for client-reported numbers; the sim checks the arena.
+	COORD_BOUND = 4096,
+	MAX_TARGET_DIST = 512,
+	MAX_RUN_ID_LENGTH = 64,
+})
+
 local STEP = 1 / Config.SIM_HZ
 local SNAPSHOT_INTERVAL = 1 / Config.SNAPSHOT_HZ
-local MAX_STEPS_PER_FRAME = 5
--- Generous bounds for client-reported numbers; the sim checks the arena itself.
-local COORD_BOUND = 4096
-local MAX_TARGET_DIST = 512
-local MAX_RUN_ID_LENGTH = 64
 local SEED_MAX = 2 ^ 31 - 1
 
 -- Skill / dash failures worth telling the player about (others are silent:
@@ -89,6 +100,7 @@ local RunSystem = {}
 local PlayerSystem: PlayerSystemApi? = nil
 local runs: { Run } = {}
 local runByPlayer: { [Player]: Run } = {}
+local abandonedAt: { [Player]: number } = {}
 local seedRandom = Random.new()
 local accumulator = 0
 local snapshotTimer = 0
@@ -109,6 +121,19 @@ local function newSummary(): Protocol.RunSummary
 		itemsFound = 0,
 		itemsSalvaged = 0,
 	}
+end
+
+-- Whether the world still advances: not errored, not Failed, and not a
+-- Completed run past its grace period.
+local function isLive(run: Run): boolean
+	if run.broken or run.phase == "Failed" then
+		return false
+	end
+	if run.phase == "Completed" then
+		local endTime = run.endTime or 0
+		return run.world:getTime() - endTime < TUNING.COMPLETED_GRACE
+	end
+	return true
 end
 
 ----------------------------------------------------------------------
@@ -170,9 +195,17 @@ end
 -- Event routing and persistence
 ----------------------------------------------------------------------
 
+-- Inventory / level changes: the client needs the full profile now.
 local function markChanged(member: Member)
 	DataSystem.markDirty(member.player)
 	playerSystem().sync(member.player)
+end
+
+-- Gold / xp: the client already has the numbers from its private events;
+-- the full ProfileSync follows throttled.
+local function markChangedSoon(member: Member)
+	DataSystem.markDirty(member.player)
+	playerSystem().syncSoon(member.player)
 end
 
 local function memberOf(run: Run, id: any): Member?
@@ -190,7 +223,7 @@ local function applyEvent(run: Run, event: SimEvent)
 		if member and Validate.isNumberInRange(event.amount, 0, math.huge) then
 			member.profile.gold += event.amount
 			member.summary.gold += event.amount
-			markChanged(member)
+			markChangedSoon(member)
 		end
 	elseif event.kind == "Salvaged" then
 		local member = memberOf(run, event.to)
@@ -207,9 +240,9 @@ local function applyEvent(run: Run, event: SimEvent)
 		end
 	elseif event.kind == "XpGained" then
 		local member = memberOf(run, event.to)
-		if member then
+		if member and Validate.isNumberInRange(event.amount, 0, math.huge) then
 			member.summary.xp += event.amount
-			markChanged(member)
+			markChangedSoon(member)
 		end
 	elseif event.kind == "LevelUp" then
 		local member = memberOf(run, event.player)
@@ -242,9 +275,16 @@ local function applyEvent(run: Run, event: SimEvent)
 	end
 end
 
--- Drains the world's events once: applies persistence, then sends each
--- member ONE SimEvents batch. Returns true when the RunState should be
--- re-sent (arena or phase changed).
+local function clearOutboxes(run: Run)
+	for _, member in run.members do
+		table.clear(member.outbox)
+	end
+end
+
+-- Drains the world's events once: applies persistence (each event isolated,
+-- so one error cannot drop the credits of the rest), then sends each member
+-- ONE SimEvents batch. Returns true when the RunState should be re-sent
+-- (arena, phase or revives changed). The drained table is never mutated.
 local function routeEvents(run: Run): boolean
 	local events = run.world:drainEvents()
 	if #events == 0 then
@@ -253,9 +293,17 @@ local function routeEvents(run: Run): boolean
 	local stateChanged = false
 	local members = run.members
 	for _, event in events do
-		applyEvent(run, event)
+		local ok, err = xpcall(applyEvent, debug.traceback, run, event)
+		if not ok then
+			warn(`[RunSystem] applying {event.kind} in run {run.runId} failed: {err}`)
+		end
 		local kind = event.kind
-		if kind == "ArenaChanged" or kind == "RunCompleted" or kind == "RunFailed" then
+		if
+			kind == "ArenaChanged"
+			or kind == "RunCompleted"
+			or kind == "RunFailed"
+			or kind == "PlayerDied"
+		then
 			stateChanged = true
 		end
 		local to = event.to
@@ -274,7 +322,10 @@ local function routeEvents(run: Run): boolean
 		local outbox = member.outbox
 		if #outbox > 0 then
 			if member.player.Parent ~= nil then
-				RemoteGuard.fire("SimEvents", member.player, outbox)
+				local ok, err = pcall(RemoteGuard.fire, "SimEvents", member.player, outbox)
+				if not ok then
+					warn(`[RunSystem] SimEvents to {member.player.Name} failed: {tostring(err)}`)
+				end
 			end
 			-- FireClient serialises its arguments immediately: safe to reuse.
 			table.clear(outbox)
@@ -283,17 +334,48 @@ local function routeEvents(run: Run): boolean
 	return stateChanged
 end
 
-local function syncPhase(run: Run)
-	if run.broken then
+-- Encodes and sends one snapshot of the run to its members.
+local function sendSnapshot(run: Run)
+	local ok, data = pcall(function(): buffer
+		return SnapshotCodec.encode(run.world:snapshot())
+	end)
+	if not ok then
+		warn(`[RunSystem] snapshot of run {run.runId} failed: {tostring(data)}`)
 		return
 	end
-	local state = run.world:getState()
-	if state ~= run.phase then
-		run.phase = state
-		if state ~= "Running" and run.endTime == nil then
-			run.endTime = run.world:getTime()
+	for _, member in run.members do
+		if member.player.Parent ~= nil then
+			RemoteGuard.fire("Snapshot", member.player, data)
 		end
 	end
+end
+
+-- The run just ended (Completed / Failed / errored): one full ProfileSync each.
+local function onRunEnded(run: Run)
+	run.endTime = run.endTime or run.world:getTime()
+	for _, member in run.members do
+		playerSystem().sync(member.player)
+	end
+	if run.phase == "Failed" then
+		-- Last picture of the killing blow; Failed runs send no more snapshots.
+		sendSnapshot(run)
+	end
+end
+
+-- Copies the world's state into run.phase. Returns true if it changed.
+local function syncPhase(run: Run): boolean
+	if run.broken then
+		return false
+	end
+	local state = run.world:getState()
+	if state == run.phase then
+		return false
+	end
+	run.phase = state
+	if state ~= "Running" then
+		onRunEnded(run)
+	end
+	return true
 end
 
 ----------------------------------------------------------------------
@@ -316,7 +398,9 @@ local function removeFromRun(player: Player)
 		return
 	end
 	runByPlayer[player] = nil
-	pcall(routeEvents, run)
+	if not pcall(routeEvents, run) then
+		clearOutboxes(run)
+	end
 	local member = run.byId[player.UserId]
 	if member then
 		run.byId[player.UserId] = nil
@@ -335,7 +419,7 @@ local function endBroken(run: Run, err: string)
 	warn(`[RunSystem] world of run {run.runId} errored; ending it as Failed:\n{err}`)
 	run.broken = true
 	run.phase = "Failed"
-	run.endTime = run.endTime or run.world:getTime()
+	onRunEnded(run)
 	broadcastRunState(run)
 end
 
@@ -353,15 +437,27 @@ local function startRun(player: Player, runId: string)
 		playerSystem().notify(player, "You are already in a run.", "Warning")
 		return
 	end
+	local abandoned = abandonedAt[player]
+	if abandoned then
+		local left = TUNING.RESTART_COOLDOWN - (os.clock() - abandoned)
+		if left > 0 then
+			playerSystem().notify(
+				player,
+				`You left a run. You can start a new one in {math.ceil(left)} s.`,
+				"Warning"
+			)
+			return
+		end
+		abandonedAt[player] = nil
+	end
 	local character = profile.characters[profile.activeCharacter]
 	local classDef = if character then Classes[character.class] else nil
 	if character == nil or classDef == nil then
 		return
 	end
-	if current then
-		removeFromRun(player)
-	end
 
+	-- Build the new world before leaving the old run: on failure the player
+	-- stays where they were and gets their current RunState again.
 	local ok, worldOrErr = xpcall(function(): World
 		local world = World.new({
 			runDef = runDef,
@@ -378,7 +474,11 @@ local function startRun(player: Player, runId: string)
 	if not ok then
 		warn(`[RunSystem] could not start run {runId}: {worldOrErr}`)
 		playerSystem().notify(player, "The run could not be started.", "Warning")
+		RunSystem.sendRunState(player)
 		return
+	end
+	if current then
+		removeFromRun(player)
 	end
 
 	local member: Member = {
@@ -412,30 +512,13 @@ local function stepRuns()
 	-- Nothing called from here adds or removes runs, so `runs` is iterated
 	-- directly (no per-step copy).
 	for _, run in runs do
-		if not run.broken and run.phase ~= "Failed" then
+		if isLive(run) then
 			local ok, err = xpcall(run.world.step, debug.traceback, run.world, STEP)
 			if not ok then
-				pcall(routeEvents, run)
-				endBroken(run, tostring(err))
-			end
-		end
-	end
-end
-
-local function sendSnapshots()
-	for _, run in runs do
-		if not run.broken and run.phase ~= "Failed" then
-			local ok, data = pcall(function(): buffer
-				return SnapshotCodec.encode(run.world:snapshot())
-			end)
-			if ok then
-				for _, member in run.members do
-					if member.player.Parent ~= nil then
-						RemoteGuard.fire("Snapshot", member.player, data)
-					end
+				if not pcall(routeEvents, run) then
+					clearOutboxes(run)
 				end
-			else
-				warn(`[RunSystem] snapshot of run {run.runId} failed: {tostring(data)}`)
+				endBroken(run, tostring(err))
 			end
 		end
 	end
@@ -444,7 +527,7 @@ end
 local function onHeartbeat(dt: number)
 	accumulator += dt
 	local steps = 0
-	while accumulator >= STEP and steps < MAX_STEPS_PER_FRAME do
+	while accumulator >= STEP and steps < TUNING.MAX_STEPS_PER_FRAME do
 		accumulator -= STEP
 		steps += 1
 		stepRuns()
@@ -456,13 +539,13 @@ local function onHeartbeat(dt: number)
 
 	for _, run in runs do
 		if not run.broken then
-			local before = run.phase
 			local okRoute, routeResult = xpcall(routeEvents, debug.traceback, run)
 			if not okRoute then
 				warn(`[RunSystem] routing for run {run.runId} failed: {routeResult}`)
+				clearOutboxes(run)
 			end
-			syncPhase(run)
-			if (okRoute and routeResult) or run.phase ~= before then
+			local phaseChanged = syncPhase(run)
+			if (okRoute and routeResult) or phaseChanged then
 				broadcastRunState(run)
 			end
 		end
@@ -471,7 +554,11 @@ local function onHeartbeat(dt: number)
 	snapshotTimer += dt
 	if snapshotTimer >= SNAPSHOT_INTERVAL then
 		snapshotTimer %= SNAPSHOT_INTERVAL
-		sendSnapshots()
+		for _, run in runs do
+			if isLive(run) then
+				sendSnapshot(run)
+			end
+		end
 	end
 end
 
@@ -501,26 +588,26 @@ end
 
 local function activeWorld(player: Player): World?
 	local run = runByPlayer[player]
-	if run == nil or run.broken or run.phase == "Failed" then
+	if run == nil or not isLive(run) then
 		return nil
 	end
 	return run.world
 end
 
 local function validStartRun(runId: any): boolean
-	return Validate.isString(runId, MAX_RUN_ID_LENGTH)
+	return Validate.isString(runId, TUNING.MAX_RUN_ID_LENGTH)
 end
 
 local function validInput(x: any, y: any, aimX: any, aimY: any): boolean
-	return Validate.isNumberInRange(x, -COORD_BOUND, COORD_BOUND)
-		and Validate.isNumberInRange(y, -COORD_BOUND, COORD_BOUND)
+	return Validate.isNumberInRange(x, -TUNING.COORD_BOUND, TUNING.COORD_BOUND)
+		and Validate.isNumberInRange(y, -TUNING.COORD_BOUND, TUNING.COORD_BOUND)
 		and Validate.isUnitVectorish(aimX, aimY)
 end
 
 local function validCast(slot: any, aimX: any, aimY: any, targetDist: any): boolean
 	return Validate.isInteger(slot, 1, Config.SKILL_SLOTS)
 		and Validate.isUnitVectorish(aimX, aimY)
-		and (targetDist == nil or Validate.isNumberInRange(targetDist, 0, MAX_TARGET_DIST))
+		and (targetDist == nil or Validate.isNumberInRange(targetDist, 0, TUNING.MAX_TARGET_DIST))
 end
 
 local function validDash(dirX: any, dirY: any): boolean
@@ -558,8 +645,17 @@ local function onDash(player: Player, dirX: number, dirY: number)
 end
 
 local function onLeaveRun(player: Player)
+	local run = runByPlayer[player]
+	if run and run.phase == "Running" and not run.broken then
+		abandonedAt[player] = os.clock()
+	end
 	removeFromRun(player)
 	RunSystem.sendRunState(player)
+end
+
+local function onPlayerRemoving(player: Player)
+	removeFromRun(player)
+	abandonedAt[player] = nil
 end
 
 ----------------------------------------------------------------------
@@ -582,7 +678,7 @@ function RunSystem.start()
 	DataSystem.profileReleasing:connect(function(player: Player, _profile: PlayerProfile)
 		removeFromRun(player)
 	end)
-	Players.PlayerRemoving:Connect(removeFromRun)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
 
 	RunService.Heartbeat:Connect(onHeartbeat)
 end
