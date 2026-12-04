@@ -18,7 +18,14 @@ local CLASS: Types.ClassDef = {
 }
 
 local function item(uid: string, base: string, affixes: { Types.AffixRoll }?): Types.ItemInstance
-	return { uid = uid, base = base, ilvl = 10, rarity = "Magic", affixes = affixes or {}, stability = 20 }
+	return {
+		uid = uid,
+		base = base,
+		ilvl = 10,
+		rarity = "Magic",
+		affixes = affixes or {},
+		stability = 20,
+	}
 end
 
 return function(t: TestKit.T)
@@ -36,7 +43,10 @@ return function(t: TestKit.T)
 		local s = Stats.itemStats(wand)
 		t.equal(s.SpellDamageFlat, 4)
 		t.equal(s.ManaRegen, 0.5)
-		t.equal(Stats.itemStats(item("x", "NoSuchBase", { { id = "Nope", tier = 1, value = 3 } })), {})
+		t.equal(
+			Stats.itemStats(item("x", "NoSuchBase", { { id = "Nope", tier = 1, value = 3 } })),
+			{}
+		)
 	end)
 
 	t.test("compute adds class, levels, gear and extra blocks", function()

@@ -11,7 +11,8 @@ local Types = require("../Types")
 local GEAR_SLOTS: { Types.GearSlot } =
 	{ "Weapon", "OffHand", "Helmet", "Chest", "Gloves", "Boots", "Amulet", "Ring1", "Ring2" }
 
-local RESISTANCES: { Types.StatId } = { "FireResPct", "ColdResPct", "LightningResPct", "PoisonResPct" }
+local RESISTANCES: { Types.StatId } =
+	{ "FireResPct", "ColdResPct", "LightningResPct", "PoisonResPct" }
 
 -- Upgrade heuristic: the rough worth of ONE point of each stat, scaled so
 -- that 1 score ~ 1% more damage. An item's score is the weighted sum of its

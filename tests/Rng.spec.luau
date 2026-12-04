@@ -96,10 +96,10 @@ return function(t: TestKit.T)
 		local counts: { [string]: number } = {}
 		local n = 20000
 		for _ = 1, n do
-			local e = rng:weighted(entries, function(e)
-				return e.w
+			local picked = rng:weighted(entries, function(entry)
+				return entry.w
 			end)
-			counts[e.id] = (counts[e.id] or 0) + 1
+			counts[picked.id] = (counts[picked.id] or 0) + 1
 		end
 		t.near((counts.y or 0) / n, 0.75, 0.015, "weighted share")
 		t.equal(counts.z, nil, "zero weight is never picked")

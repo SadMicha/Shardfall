@@ -281,11 +281,20 @@ function ItemGen.rollDrops(rng: Rng, opts: DropOpts): { Types.ItemInstance }
 	local count: number
 	local boost: { [Types.Rarity]: number }? = nil
 	if opts.isBoss then
-		count = math.max(1, scaleCount(rng, rng:nextInt(LOOT.bossDrops.min, LOOT.bossDrops.max), opts.quantityMult))
+		count = math.max(
+			1,
+			scaleCount(rng, rng:nextInt(LOOT.bossDrops.min, LOOT.bossDrops.max), opts.quantityMult)
+		)
 		boost = LOOT.bossRarityBoost
 	elseif opts.isElite then
-		count =
-			math.max(1, scaleCount(rng, rng:nextInt(LOOT.eliteDrops.min, LOOT.eliteDrops.max), opts.quantityMult))
+		count = math.max(
+			1,
+			scaleCount(
+				rng,
+				rng:nextInt(LOOT.eliteDrops.min, LOOT.eliteDrops.max),
+				opts.quantityMult
+			)
+		)
 		boost = LOOT.eliteRarityBoost
 	else
 		count = if rng:chance(LOOT.normalDropChance * opts.quantityMult) then 1 else 0
@@ -315,7 +324,8 @@ end
 -- Gold dropped by one kill (always at least 1).
 function ItemGen.goldFor(rng: Rng, areaLevel: number, isElite: boolean, isBoss: boolean): number
 	local g = LOOT.gold
-	local amount = (g.base + g.perLevel * (math.max(1, areaLevel) - 1)) * rng:nextRange(1 - g.spread, 1 + g.spread)
+	local amount = (g.base + g.perLevel * (math.max(1, areaLevel) - 1))
+		* rng:nextRange(1 - g.spread, 1 + g.spread)
 	if isBoss then
 		amount *= g.bossMult
 	elseif isElite then

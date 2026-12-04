@@ -37,7 +37,14 @@ local function item(
 	rarity: Types.Rarity?,
 	affixes: { Types.AffixRoll }?
 ): Types.ItemInstance
-	return { uid = uid, base = base, ilvl = 1, rarity = rarity or "Common", affixes = affixes or {}, stability = 24 }
+	return {
+		uid = uid,
+		base = base,
+		ilvl = 1,
+		rarity = rarity or "Common",
+		affixes = affixes or {},
+		stability = 24,
+	}
 end
 
 local function fill(char: Types.CharacterData)
@@ -191,19 +198,34 @@ return function(t: TestKit.T)
 		t.expect(Inventory.passesFilter(common, "UpgradesOnly", char, CLASS), "empty slot")
 		char.equipment.Helmet = item("worn", "IronHelm")
 		t.expect(not Inventory.passesFilter(rare, "UpgradesOnly", char, CLASS), "worse than worn")
-		t.expect(Inventory.passesFilter(item("better", "ShardCirclet"), "UpgradesOnly", char, CLASS), "better")
 		t.expect(
-			not Inventory.passesFilter(item("sword", "IronSword", "Rare"), "UpgradesOnly", char, CLASS),
+			Inventory.passesFilter(item("better", "ShardCirclet"), "UpgradesOnly", char, CLASS),
+			"better"
+		)
+		t.expect(
+			not Inventory.passesFilter(
+				item("sword", "IronSword", "Rare"),
+				"UpgradesOnly",
+				char,
+				CLASS
+			),
 			"other-class base"
 		)
 
 		-- Rings compare against the weaker ring.
-		local strongRing = item("s", "IronBand", "Magic", { { id = "Sturdy", tier = 3, value = 30 } })
+		local strongRing =
+			item("s", "IronBand", "Magic", { { id = "Sturdy", tier = 3, value = 30 } })
 		local midRing = item("mid", "IronBand", "Magic", { { id = "Sturdy", tier = 1, value = 8 } })
 		char.equipment.Ring1 = strongRing
-		t.expect(Inventory.passesFilter(item("plain", "IronBand"), "UpgradesOnly", char, CLASS), "Ring2 empty")
+		t.expect(
+			Inventory.passesFilter(item("plain", "IronBand"), "UpgradesOnly", char, CLASS),
+			"Ring2 empty"
+		)
 		char.equipment.Ring2 = item("weak", "IronBand")
-		t.expect(Inventory.passesFilter(midRing, "UpgradesOnly", char, CLASS), "beats the weaker ring")
+		t.expect(
+			Inventory.passesFilter(midRing, "UpgradesOnly", char, CLASS),
+			"beats the weaker ring"
+		)
 		t.expect(
 			not Inventory.passesFilter(item("plain", "IronBand"), "UpgradesOnly", char, CLASS),
 			"equal to weaker ring"

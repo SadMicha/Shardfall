@@ -8,11 +8,13 @@ local Rng = require("../src/shared/Logic/Rng")
 local TestKit = require("./lib/TestKit")
 local Types = require("../src/shared/Types")
 
-local KINDS: { Types.ItemKind } = { "Weapon", "OffHand", "Helmet", "Chest", "Gloves", "Boots", "Amulet", "Ring" }
+local KINDS: { Types.ItemKind } =
+	{ "Weapon", "OffHand", "Helmet", "Chest", "Gloves", "Boots", "Amulet", "Ring" }
 
 local DROPPING: { Types.Rarity } = { "Common", "Magic", "Rare" }
 
-type Overrides = { areaLevel: number?, class: string?, rarity: Types.Rarity?, kind: Types.ItemKind? }
+type Overrides =
+	{ areaLevel: number?, class: string?, rarity: Types.Rarity?, kind: Types.ItemKind? }
 
 local function rollMany(seed: number, n: number, opts: Overrides?): { Types.ItemInstance }
 	local rng = Rng.new(seed)
@@ -36,7 +38,10 @@ local function checkItem(t: TestKit.T, item: Types.ItemInstance)
 	t.expect(base ~= nil, `unknown base {item.base}`)
 	t.expect(base.minLevel <= item.ilvl, "base above item level")
 	local rarity = Rarities[item.rarity]
-	t.expect(#item.affixes >= rarity.affixes.min and #item.affixes <= rarity.affixes.max, "affix count")
+	t.expect(
+		#item.affixes >= rarity.affixes.min and #item.affixes <= rarity.affixes.max,
+		"affix count"
+	)
 	t.equal(item.stability, rarity.stability, "stability")
 	local seen: { [string]: boolean } = {}
 	local prefixes, suffixes = 0, 0
@@ -47,8 +52,14 @@ local function checkItem(t: TestKit.T, item: Types.ItemInstance)
 		seen[roll.id] = true
 		t.expect(table.find(def.kinds, base.kind) ~= nil, `{roll.id} not valid on {base.kind}`)
 		local tier = def.tiers[roll.tier]
-		t.expect(tier ~= nil and tier.minLevel <= item.ilvl, `tier {roll.tier} above ilvl {item.ilvl}`)
-		t.expect(roll.value >= tier.min and roll.value <= tier.max, `{roll.id} value {roll.value} outside tier`)
+		t.expect(
+			tier ~= nil and tier.minLevel <= item.ilvl,
+			`tier {roll.tier} above ilvl {item.ilvl}`
+		)
+		t.expect(
+			roll.value >= tier.min and roll.value <= tier.max,
+			`{roll.id} value {roll.value} outside tier`
+		)
 		if def.integer then
 			t.equal(roll.value, math.floor(roll.value), "integer affix")
 		end
@@ -120,7 +131,10 @@ return function(t: TestKit.T)
 		t.equal(Rarities.Legendary.dropWeight, 0)
 		t.equal(Rarities.Ancient.dropWeight, 0)
 		local wand = ItemBases.ApprenticeWand
-		t.expect(wand and wand.kind == "Weapon" and wand.class == "Arcanist" and wand.minLevel == 1, "ApprenticeWand")
+		t.expect(
+			wand and wand.kind == "Weapon" and wand.class == "Arcanist" and wand.minLevel == 1,
+			"ApprenticeWand"
+		)
 	end)
 
 	t.test("same seed rolls identical items", function()
@@ -208,7 +222,10 @@ return function(t: TestKit.T)
 			counts[item.base] = (counts[item.base] or 0) + 1
 		end
 		t.expect((counts.ShardCirclet or 0) > (counts.IronHelm or 0), "top band most common")
-		t.expect((counts.IronHelm or 0) > 0 and (counts.LeatherCap or 0) > 0, "lower bands still drop")
+		t.expect(
+			(counts.IronHelm or 0) > 0 and (counts.LeatherCap or 0) > 0,
+			"lower bands still drop"
+		)
 		for _, item in rollMany(7, 500, { kind = "Helmet", areaLevel = 3 }) do
 			t.equal(item.base, "LeatherCap", "bands above area level never drop")
 		end
@@ -224,10 +241,16 @@ return function(t: TestKit.T)
 			low[r1.tier] = (low[r1.tier] or 0) + 1
 			local r2 = ItemGen.rollAffix(rng, def, 60)
 			high[r2.tier] = (high[r2.tier] or 0) + 1
-			t.expect(r2.value >= def.tiers[r2.tier].min and r2.value <= def.tiers[r2.tier].max, "value in tier")
+			t.expect(
+				r2.value >= def.tiers[r2.tier].min and r2.value <= def.tiers[r2.tier].max,
+				"value in tier"
+			)
 		end
 		t.equal(low[1], 3000, "ilvl 1 only rolls tier 1")
-		t.expect((high[6] or 0) > (high[5] or 0) and (high[5] or 0) > (high[1] or 0), "higher tiers favoured")
+		t.expect(
+			(high[6] or 0) > (high[5] or 0) and (high[5] or 0) > (high[1] or 0),
+			"higher tiers favoured"
+		)
 		t.expect((high[1] or 0) > 0, "low tiers still possible")
 	end)
 
