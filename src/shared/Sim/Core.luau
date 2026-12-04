@@ -2,13 +2,16 @@
 -- Small shared helpers for the simulation: ids, events, geometry, statuses.
 
 local SimTypes = require("./SimTypes")
+local StateTypes = require("./StateTypes")
 
-type State = SimTypes.State
+type State = StateTypes.State
 
 local Core = {}
 
+-- Entity ids wrap at 65535 so they fit the snapshot codec's u16 (an id is
+-- only reused after 65535 newer entities, far longer than any entity lives).
 function Core.nextId(state: State): number
-	state.nextId += 1
+	state.nextId = state.nextId % 65535 + 1
 	return state.nextId
 end
 
@@ -72,7 +75,7 @@ function Core.clampToArena(state: State, x: number, y: number): (number, number)
 	return math.clamp(x, 0, state.arena.width), math.clamp(y, 0, state.arena.depth)
 end
 
-function Core.newStatuses(): SimTypes.StatusSet
+function Core.newStatuses(): StateTypes.StatusSet
 	return {
 		chill = 0,
 		chillMag = 0,
@@ -89,7 +92,7 @@ function Core.newStatuses(): SimTypes.StatusSet
 	}
 end
 
-function Core.clearStatuses(s: SimTypes.StatusSet)
+function Core.clearStatuses(s: StateTypes.StatusSet)
 	s.chill, s.chillMag, s.freeze = 0, 0, 0
 	s.burn, s.burnDps, s.burnSource = 0, 0, 0
 	s.poison, s.poisonDps, s.poisonSource = 0, 0, 0
@@ -97,7 +100,7 @@ function Core.clearStatuses(s: SimTypes.StatusSet)
 end
 
 -- Movement multiplier from chill (frozen is handled by callers).
-function Core.slowFactor(s: SimTypes.StatusSet): number
+function Core.slowFactor(s: StateTypes.StatusSet): number
 	return if s.chill > 0 then math.max(0, 1 - s.chillMag) else 1
 end
 

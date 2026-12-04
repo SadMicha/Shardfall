@@ -7,12 +7,12 @@ local Config = require("../Config")
 local EliteMods = require("../Data/EliteMods")
 local Enemies = require("../Data/Enemies")
 local Rng = require("../Logic/Rng")
-local SimTypes = require("./SimTypes")
+local StateTypes = require("./StateTypes")
 local Tuning = require("./Tuning")
 local Types = require("../Types")
 
-type ArenaPlan = SimTypes.ArenaPlan
-type PackPlan = SimTypes.PackPlan
+type ArenaPlan = StateTypes.ArenaPlan
+type PackPlan = StateTypes.PackPlan
 
 local ELITE_MOD_IDS: { string } = {}
 for id in EliteMods do
@@ -52,11 +52,18 @@ function RunGen.arenaPlan(def: Types.ArenaDef, rng: Rng.Rng, eliteChance: number
 	local xEnd = math.max(xStart, def.width - Tuning.PACK_END_INSET)
 	for i = 1, count do
 		local cx = xStart + (xEnd - xStart) * ((i - 0.5) / count)
-		cx = math.clamp(cx + rng:nextRange(-Tuning.PACK_JITTER, Tuning.PACK_JITTER), 2, def.width - 2)
+		cx = math.clamp(
+			cx + rng:nextRange(-Tuning.PACK_JITTER, Tuning.PACK_JITTER),
+			2,
+			def.width - 2
+		)
 		local cy = rng:nextRange(def.depth * 0.3, def.depth * 0.7)
-		local entry = rng:weighted(def.enemyPool, function(e: { enemy: string, weight: number }): number
-			return e.weight
-		end)
+		local entry = rng:weighted(
+			def.enemyPool,
+			function(e: { enemy: string, weight: number }): number
+				return e.weight
+			end
+		)
 		local enemyDef = Enemies[entry.enemy]
 		assert(enemyDef ~= nil, `RunGen: unknown enemy {entry.enemy} in {def.id}`)
 		local size = rng:nextInt(enemyDef.packSize.min, enemyDef.packSize.max)

@@ -14,7 +14,7 @@ return table.freeze({
 	SKILL_SLOTS = 4,
 	POTION_SLOTS = 2,
 	POTION_SLOT_LEVELS = table.freeze({ 1, 10 }),
-	SKILL_SLOT_LEVELS = table.freeze({ 1, 3, 6, 10 }),
+	SKILL_SLOT_LEVELS = table.freeze({ 1, 1, 4, 8 }), -- two slots from the start, matching the two starter skills
 	INVENTORY_SIZE = 40,
 	PLAYER_RADIUS = 1.5,
 	BASE_MOVE_SPEED = 16, -- studs per second

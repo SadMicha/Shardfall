@@ -6,14 +6,15 @@ local Config = require("../Config")
 local Core = require("./Core")
 local Runes = require("../Data/Runes")
 local SimTypes = require("./SimTypes")
+local StateTypes = require("./StateTypes")
 local Tuning = require("./Tuning")
 local Types = require("../Types")
 
-type State = SimTypes.State
-type HitSpec = SimTypes.HitSpec
-type EnemyState = SimTypes.EnemyState
-type PlayerState = SimTypes.PlayerState
-type StatusSet = SimTypes.StatusSet
+type State = StateTypes.State
+type HitSpec = StateTypes.HitSpec
+type EnemyState = StateTypes.EnemyState
+type PlayerState = StateTypes.PlayerState
+type StatusSet = StateTypes.StatusSet
 
 local ELEMENT_DAMAGE_STAT: { [Types.DamageType]: Types.StatId } = {
 	Fire = "FireDamagePct",
@@ -82,10 +83,16 @@ function Combat.rollSkillHit(state: State, spec: HitSpec): (number, boolean)
 end
 
 -- Damage an enemy takes from `amount` of `damageType`.
-function Combat.enemyMitigation(enemy: EnemyState, damageType: Types.DamageType, amount: number): number
+function Combat.enemyMitigation(
+	enemy: EnemyState,
+	damageType: Types.DamageType,
+	amount: number
+): number
 	local resist = enemy.def.resist
 	local res = if resist then resist[damageType] or 0 else 0
-	local out = amount * (1 - math.min(res, Config.RESISTANCE_CAP) / 100) * (1 - enemy.damageReduction)
+	local out = amount
+		* (1 - math.min(res, Config.RESISTANCE_CAP) / 100)
+		* (1 - enemy.damageReduction)
 	if enemy.statuses.shock > 0 then
 		out *= 1 + enemy.statuses.shockMag
 	end
@@ -139,7 +146,9 @@ function Combat.applyStatus(
 	local duration = apply.duration
 	if kind == "Freeze" and isBoss then
 		kind = "Chill"
-		s.chillMag = if s.chill > 0 then math.max(s.chillMag, Tuning.BOSS_FREEZE_CHILL) else Tuning.BOSS_FREEZE_CHILL
+		s.chillMag = if s.chill > 0
+			then math.max(s.chillMag, Tuning.BOSS_FREEZE_CHILL)
+			else Tuning.BOSS_FREEZE_CHILL
 		s.chill = math.max(s.chill, duration)
 	elseif kind == "Chill" then
 		s.chillMag = if s.chill > 0 then math.max(s.chillMag, apply.magnitude) else apply.magnitude
@@ -248,11 +257,13 @@ function Combat.hitEnemy(state: State, enemy: EnemyState, spec: HitSpec): (numbe
 		return 0, false
 	end
 	local raw, crit = Combat.rollSkillHit(state, spec)
-	local amount, killed = Combat.damageEnemy(state, enemy, raw, spec.damageType, crit, false, spec.owner)
+	local amount, killed =
+		Combat.damageEnemy(state, enemy, raw, spec.damageType, crit, false, spec.owner)
 	if spec.siphon then
 		local owner = state.players[spec.owner]
 		if owner and not owner.dead then
-			owner.health = math.min(owner.maxHealth, owner.health + amount * SIPHON.healthPctOfDamage)
+			owner.health =
+				math.min(owner.maxHealth, owner.health + amount * SIPHON.healthPctOfDamage)
 			owner.mana = math.min(owner.maxMana, owner.mana + SIPHON.manaOnHit)
 		end
 	end
@@ -344,7 +355,7 @@ function Combat.damagePlayer(
 end
 
 -- An enemy attack lands on a player.
-function Combat.hitPlayer(state: State, p: PlayerState, hit: SimTypes.EnemyHit): number
+function Combat.hitPlayer(state: State, p: PlayerState, hit: StateTypes.EnemyHit): number
 	if p.dead or p.invulnerable > 0 then
 		return 0
 	end
@@ -375,7 +386,7 @@ local function tickSet(s: StatusSet, dt: number): (number, number)
 	local burnDue, poisonDue = 0, 0
 	if s.burn > 0 or s.poison > 0 then
 		s.dotTimer += dt
-		if s.dotTimer >= Tuning.DOT_TICK then
+		if s.dotTimer >= Tuning.DOT_TICK - 1e-6 then
 			s.dotTimer -= Tuning.DOT_TICK
 			if s.burn > 0 then
 				burnDue = s.burnDps * Tuning.DOT_TICK
