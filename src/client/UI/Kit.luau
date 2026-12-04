@@ -764,6 +764,7 @@ function Kit.window(opts: WindowOptions): Window
 	group.Size = opts.size
 	group.GroupTransparency = 1
 	group.Visible = false
+	group.Active = true -- sinks input so nothing underneath is clicked
 	group.Parent = opts.parent
 	Kit.corner(group)
 	Kit.stroke(group, colors.stroke)
