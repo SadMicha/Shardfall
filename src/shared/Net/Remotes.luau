@@ -47,7 +47,7 @@ end
 local Defs: { [RemoteName]: RemoteDef } = table.freeze({
 	-- client -> server
 	Input = def("Unreliable", Config.INPUT_HZ * 1.5, 10), -- (x, y, aimX, aimY)
-	CastSkill = def("Event", 12, 6), -- (slot, aimX, aimY)
+	CastSkill = def("Event", 12, 6), -- (slot, aimX, aimY, targetDist?)
 	Dash = def("Event", 4, 3), -- (dirX, dirY)
 	EquipItem = def("Event", 5, 5), -- (uid, slot?)
 	UnequipItem = def("Event", 5, 5), -- (slot)
