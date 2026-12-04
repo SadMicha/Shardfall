@@ -7,9 +7,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Remotes = require(Shared:WaitForChild("Net"):WaitForChild("Remotes"))
-local RateLimiter = require(Shared:WaitForChild("Logic"):WaitForChild("RateLimiter"))
+local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local RateLimiter = require(ReplicatedStorage.Shared.Logic.RateLimiter)
 
 type RemoteName = Remotes.RemoteName
 type RateLimiterT = RateLimiter.RateLimiter
@@ -47,6 +46,9 @@ function RemoteGuard.on(
 	assert(d, `Unknown remote "{name}"`)
 	assert(d.kind ~= "Function", `RemoteGuard.on does not support RemoteFunction "{name}"`)
 	assert(d.rate and d.burst, `Remote "{name}" has no rate/burst: it is not client -> server`)
+	-- One handler per remote: a second registration would get a second limiter
+	-- and silently double the allowed rate.
+	assert(limiters[name] == nil, `RemoteGuard.on("{name}") called twice`)
 	ensureCleanup()
 
 	local limiter = RateLimiter.new(d.rate, d.burst)
@@ -54,6 +56,11 @@ function RemoteGuard.on(
 	local remote = Remotes.get(name) :: RemoteEvent
 
 	return remote.OnServerEvent:Connect(function(player: Player, ...: any)
+		-- Events can still arrive after PlayerRemoving; ignoring them keeps the
+		-- limiter from recreating a bucket that cleanup already forgot.
+		if player.Parent == nil then
+			return
+		end
 		if not limiter:allow(player, os.clock()) then
 			drop(player)
 			return
@@ -63,7 +70,7 @@ function RemoteGuard.on(
 			drop(player)
 			return
 		end
-		local okHandler, err = pcall(handler, player, ...)
+		local okHandler, err = xpcall(handler, debug.traceback, player, ...)
 		if not okHandler then
 			warn(`[RemoteGuard] handler for {name} errored: {tostring(err)}`)
 		end

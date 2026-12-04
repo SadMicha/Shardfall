@@ -243,13 +243,15 @@ return function(t)
 				p.characters[1].note = function() end
 			end,
 			["mixed keys"] = function(p)
-				p.settings.custom = { 1, 2, named = true }
+				local mixed: { [any]: any } = { 1, 2 }
+				mixed.named = true
+				p.settings.custom = mixed
 			end,
 			["non-string key"] = function(p)
 				p.stats.byKey = { [true] = 1 }
 			end,
 			["invalid utf8"] = function(p)
-				p.characters[1].inventory[1].label = "\xff\xfe"
+				p.characters[1].inventory[1].label = string.char(0xff, 0xfe)
 			end,
 			["cycle"] = function(p)
 				local loop = {}

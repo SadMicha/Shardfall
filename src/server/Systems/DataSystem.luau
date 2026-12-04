@@ -70,6 +70,8 @@ local KICK_NEWER = "Your save was made by a newer version of Shardfall. Please r
 	.. "an up-to-date server."
 local KICK_CORRUPT = "Your Shardfall save could not be read. Nothing was changed; please "
 	.. "contact support."
+local KICK_SAVE_INVALID = "Shardfall hit an error while saving, so your last good save was "
+	.. "kept. Please rejoin."
 local KICK_LOCK_LOST = "Your Shardfall save was opened on another server. Please rejoin."
 
 ----------------------------------------------------------------------
@@ -77,7 +79,9 @@ local KICK_LOCK_LOST = "Your Shardfall save was opened on another server. Please
 ----------------------------------------------------------------------
 
 type Lock = { jobId: string, placeId: number, time: number, session: string }
-type Meta = { lock: Lock?, saves: number }
+-- `releasedBy`: session id of the last clean release, so a release whose
+-- UpdateAsync committed but reported an error is recognised on retry.
+type Meta = { lock: Lock?, saves: number, releasedBy: string? }
 type Record = { data: any, meta: Meta }
 -- Transform for UpdateAsync: receives the stored value (raw, untrusted) and
 -- returns the new record, or nil to abort the write. Must not yield.
@@ -92,10 +96,10 @@ local function realStore(dataStore: DataStore): Store
 	return {
 		isMock = false,
 		update = function(key: string, userId: number, transform: Transform)
-			dataStore:UpdateAsync(key, function(old: any)
+			dataStore:UpdateAsync(key, function(old: any): (Record?, { number }?)
 				local new = transform(old)
 				if new == nil then
-					return nil
+					return nil, nil
 				end
 				-- userIds tag the key for GDPR erasure requests.
 				return new, { userId }
@@ -134,7 +138,8 @@ type Session = {
 	state: SessionState,
 	leaving: boolean, -- PlayerRemoving fired
 	lockHeld: boolean,
-	profile: PlayerProfile?,
+	profile: PlayerProfile?, -- set while still "loading"; exposed only once "active"
+	announced: boolean, -- profileLoaded fired (profileReleasing only fires if so)
 	dirty: boolean,
 	busy: boolean, -- a store call for this session is in flight
 	lastLockWrite: number,
@@ -148,7 +153,9 @@ DataSystem.profileLoaded = SignalModule.new() :: ProfileSignal
 -- their last changes synchronously (no yielding).
 DataSystem.profileReleasing = SignalModule.new() :: ProfileSignal
 -- Set by the item system: mints the starter weapon etc. into a brand-new
--- profile. Called once, before the profile's first save. May yield briefly.
+-- profile. Called once, before the profile's first save, while the session is
+-- still loading. May yield briefly. If it errors, the player is kicked and
+-- nothing is saved (they stay a new player).
 DataSystem.onNewProfile = nil :: ((player: Player, profile: PlayerProfile) -> ())?
 
 local store: Store? = nil
@@ -156,7 +163,8 @@ local storeReady = false
 local shuttingDown = false
 local sessions: { [Player]: Session } = {}
 -- Releases in flight, by UserId (a rejoin on this server waits for them).
-local releasing: { [number]: boolean } = {}
+-- A counter: two sessions of one user can be releasing at once.
+local releasing: { [number]: number } = {}
 local pendingReleases = 0
 local rng = Random.new()
 
@@ -341,7 +349,7 @@ local function load(session: Session)
 
 	-- A rejoin on this server waits for the previous session's release.
 	local waitUntil = os.clock() + LOCAL_RELEASE_WAIT
-	while releasing[session.userId] and os.clock() < waitUntil do
+	while (releasing[session.userId] or 0) > 0 and os.clock() < waitUntil do
 		task.wait(0.25)
 	end
 
@@ -413,22 +421,46 @@ local function load(session: Session)
 		session.state = "released"
 		return
 	end
+	-- Still "loading": getProfile/waitForProfile do not expose it yet.
 	session.profile = profile
-	session.state = "active"
 	-- Migrated/sanitised/reconciled data differs from storage: write it back.
 	session.dirty = true
 
 	if isNew then
 		local hook = DataSystem.onNewProfile
 		if hook then
-			local ok, err = pcall(hook, player, profile)
+			local ok, err = xpcall(hook, debug.traceback, player, profile)
 			if not ok then
-				log(`{session.key}: onNewProfile failed: {tostring(err)}`)
+				-- Never save a new profile without its starter items: the player
+				-- stays "new" and gets a fresh attempt on rejoin.
+				log(`{session.key}: onNewProfile failed; nothing saved: {tostring(err)}`)
+				kick(player, KICK_LOAD_FAILED)
+				releaseLockOnly(session)
+				session.state = "released"
+				return
 			end
+		else
+			log(
+				`{session.key}: ERROR onNewProfile is not set; this new profile gets NO `
+					.. "starter items. The item system must set DataSystem.onNewProfile in init()."
+			)
 		end
+		if session.leaving or shuttingDown then
+			-- The hook may have yielded while the player left: write nothing, so
+			-- the next join starts a complete new profile again.
+			releaseLockOnly(session)
+			session.state = "released"
+			return
+		end
+	end
+
+	session.state = "active"
+	if isNew then
 		-- First save right away so the starter items exist in storage.
 		saveSession(session, false, CALL_ATTEMPTS)
 		if session.state ~= "active" then
+			-- Lost the lock or the player left during the save; releaseSession
+			-- (if any) saw announced == false and fired nothing.
 			return
 		end
 	end
@@ -437,9 +469,17 @@ local function load(session: Session)
 	session.nextAutosave = os.clock()
 		+ (session.userId % Config.AUTOSAVE_INTERVAL)
 		+ rng:NextNumber()
-	local ok, err = pcall(DataSystem.profileLoaded.fire, DataSystem.profileLoaded, player, profile)
+	session.announced = true
+	-- Signal isolates and reports handler errors itself; this is a safety net.
+	local ok, err = xpcall(
+		DataSystem.profileLoaded.fire,
+		debug.traceback,
+		DataSystem.profileLoaded,
+		player,
+		profile
+	)
 	if not ok then
-		log(`profileLoaded handler error: {tostring(err)}`)
+		log(`profileLoaded fire failed: {tostring(err)}`)
 	end
 end
 
@@ -481,29 +521,48 @@ saveSession = function(session: Session, release: boolean, attempts: number): bo
 	session.dirty = false
 
 	local lost = false
+	local alreadyReleased = false
 	local invalid: string? = nil
 	local warnings: { string } = {}
 	local ok, err = withRetry(`save {session.key}`, attempts, function()
 		getStore().update(session.key, session.userId, function(old: any): Record?
-			lost, invalid, warnings = false, nil, {}
+			lost, alreadyReleased, invalid, warnings = false, false, nil, {}
 			if not lockIsOurs(old, session) then
-				lost = true
+				if
+					release
+					and type(old) == "table"
+					and type(old.meta) == "table"
+					and old.meta.lock == nil
+					and old.meta.releasedBy == session.id
+				then
+					-- An earlier attempt of this release committed but its call
+					-- reported an error: the release is done.
+					alreadyReleased = true
+				else
+					lost = true
+				end
 				return nil
 			end
 			local record = old :: Record
 			if writeData then
 				-- Validate the live profile before it can reach storage. A bad
-				-- in-memory state must never replace good stored data.
+				-- in-memory state must never replace good stored data; the
+				-- stored data stays as it is, but the lock is still handled.
 				local snapshot, sanitizeErr, sanitizeWarnings = Profile.sanitize(profile)
-				if not snapshot then
+				if snapshot then
+					warnings = sanitizeWarnings
+					record.data = snapshot
+					record.meta.saves = (record.meta.saves or 0) + 1
+				else
 					invalid = sanitizeErr
-					return nil
 				end
-				warnings = sanitizeWarnings
-				record.data = snapshot
-				record.meta.saves = (record.meta.saves or 0) + 1
 			end
-			record.meta.lock = if release then nil else newLock(session)
+			if release then
+				record.meta.lock = nil
+				record.meta.releasedBy = session.id
+			else
+				record.meta.lock = newLock(session)
+			end
 			return record
 		end)
 	end)
@@ -517,9 +576,22 @@ saveSession = function(session: Session, release: boolean, attempts: number): bo
 		onLockLost(session, "lock missing or owned by another session")
 		return false
 	end
-	if invalid then
-		log(`{session.key}: refused to save invalid profile: {invalid}`)
+	if alreadyReleased then
+		session.lockHeld = false
+		return true
+	end
+	if ok and invalid then
+		-- The lock was refreshed/released, the data was not written.
+		session.lastLockWrite = now()
 		session.dirty = true
+		log(`{session.key}: refused to save invalid profile (stored data kept): {invalid}`)
+		if release then
+			session.lockHeld = false
+		else
+			-- Stop the session now so at most one interval of progress is lost;
+			-- the release on leave keeps the stored data and frees the lock.
+			kick(session.player, KICK_SAVE_INVALID)
+		end
 		return false
 	end
 	if not ok then
@@ -542,19 +614,20 @@ local function releaseSession(session: Session)
 		return
 	end
 	session.state = "releasing"
-	releasing[session.userId] = true
+	releasing[session.userId] = (releasing[session.userId] or 0) + 1
 	pendingReleases += 1
 
 	local profile = session.profile
-	if profile then
-		local ok, err = pcall(
+	if profile and session.announced then
+		local ok, err = xpcall(
 			DataSystem.profileReleasing.fire,
+			debug.traceback,
 			DataSystem.profileReleasing,
 			session.player,
 			profile
 		)
 		if not ok then
-			log(`profileReleasing handler error: {tostring(err)}`)
+			log(`profileReleasing fire failed: {tostring(err)}`)
 		end
 	end
 	-- Ensure the last changes land even if no system called markDirty.
@@ -571,7 +644,8 @@ local function releaseSession(session: Session)
 		)
 	end
 
-	releasing[session.userId] = nil
+	local remaining = (releasing[session.userId] or 1) - 1
+	releasing[session.userId] = if remaining > 0 then remaining else nil
 	pendingReleases -= 1
 end
 
@@ -592,6 +666,7 @@ local function onPlayerAdded(player: Player)
 		leaving = false,
 		lockHeld = false,
 		profile = nil,
+		announced = false,
 		dirty = false,
 		busy = false,
 		lastLockWrite = 0,

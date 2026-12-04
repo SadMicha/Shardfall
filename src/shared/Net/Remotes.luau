@@ -95,11 +95,17 @@ function Remotes.setupServer(): Folder
 	end
 	assert(folder and folder:IsA("Folder"), "ReplicatedStorage.Remotes exists but is not a Folder")
 	for name, d in Defs do
+		local className = classFor(d.kind)
 		local existing = folder:FindFirstChild(name)
 		if existing == nil then
-			local remote = Instance.new(classFor(d.kind))
+			local remote = Instance.new(className)
 			remote.Name = name
 			remote.Parent = folder
+		elseif existing.ClassName ~= className then
+			error(
+				`ReplicatedStorage.{FOLDER_NAME}.{name} is a {existing.ClassName}, expected {className}`,
+				2
+			)
 		end
 	end
 	return folder
