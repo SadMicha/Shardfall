@@ -12,7 +12,7 @@ local Types = require("../Types")
 type Rng = Rng.Rng
 
 -- Loot tunables. "Fewer drops, more of them interesting."
-local LOOT = {
+local LOOT = table.freeze({
 	-- Chance that a normal enemy drops an item (before quantityMult).
 	normalDropChance = 0.06,
 	-- Item count ranges (scaled by quantityMult, never below 1).
@@ -39,7 +39,7 @@ local LOOT = {
 	} :: { [Types.ItemKind]: number },
 	-- Gold per kill: (base + perLevel * (areaLevel - 1)) * random(1 +- spread) * mult.
 	gold = { base = 3, perLevel = 1.5, spread = 0.3, eliteMult = 3, bossMult = 12 },
-}
+})
 
 local KIND_ORDER: { Types.ItemKind } =
 	{ "Weapon", "OffHand", "Helmet", "Chest", "Gloves", "Boots", "Amulet", "Ring" }
