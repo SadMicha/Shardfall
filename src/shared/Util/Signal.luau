@@ -2,7 +2,8 @@
 -- Small typed signal. Pure: no Roblox globals. Handlers run synchronously, in
 -- connection order. Disconnecting (or connecting) during a fire is safe: a
 -- handler disconnected mid-fire is not called afterwards, and handlers added
--- mid-fire first run on the next fire.
+-- mid-fire first run on the next fire. Handlers are isolated: an error in one
+-- does not skip the others; errors are reported after all handlers ran.
 
 export type Connection = {
 	connected: boolean,
@@ -25,6 +26,11 @@ type Impl = {
 
 local Signal = {}
 Signal.__index = Signal
+
+-- Receives each handler error (message + traceback) after a fire completes.
+-- nil = print it. Module-level so pure code needs no Roblox globals; a
+-- Roblox-side bootstrap may set it to `warn`.
+Signal.onError = nil :: ((err: string) -> ())?
 
 local DEAD_CONNECTION: Connection = {
 	connected = false,
@@ -79,11 +85,34 @@ function Signal.once(self: Impl, fn: (...any) -> ()): Connection
 	return connection
 end
 
+local function report(err: string)
+	local hook = Signal.onError
+	if hook then
+		-- A failing hook must not break the caller of fire either.
+		local ok, hookErr = pcall(hook, err)
+		if ok then
+			return
+		end
+		print(`[Signal] onError hook failed: {tostring(hookErr)}`)
+	end
+	print(`[Signal] handler error: {err}`)
+end
+
 function Signal.fire(self: Impl, ...: any)
 	local snapshot = self._entries
+	local errors: { string }? = nil
 	for _, entry in snapshot do
 		if entry.connection.connected then
-			entry.fn(...)
+			local ok, err = xpcall(entry.fn, debug.traceback, ...)
+			if not ok then
+				errors = errors or {}
+				table.insert(errors :: { string }, tostring(err))
+			end
+		end
+	end
+	if errors then
+		for _, err in errors do
+			report(err)
 		end
 	end
 end

@@ -109,4 +109,45 @@ return function(t: TestKit.T)
 		t.expect(not c.connected)
 		t.expect(not c2.connected)
 	end)
+
+	t.test("a failing handler does not skip the others and is reported", function()
+		local s = Signal.new() :: Signal.Signal<number>
+		local calls: { string } = {}
+		local reported: { string } = {}
+		s:connect(function()
+			table.insert(calls, "1")
+		end)
+		s:connect(function()
+			error("boom")
+		end)
+		s:connect(function(v)
+			table.insert(calls, `3:{v}`)
+		end)
+		local previous = Signal.onError
+		Signal.onError = function(err)
+			-- Reported only after every handler ran.
+			table.insert(reported, `{#calls}:{err}`)
+		end
+		local ok = pcall(s.fire, s, 7)
+		Signal.onError = previous
+		t.expect(ok, "fire does not throw")
+		t.equal(calls, { "1", "3:7" })
+		t.equal(#reported, 1)
+		t.expect(string.find(reported[1], "^2:") ~= nil, "reported after all handlers")
+		t.expect(string.find(reported[1], "boom", 1, true) ~= nil, "message kept")
+	end)
+
+	t.test("a failing onError hook does not throw from fire", function()
+		local s = Signal.new() :: Signal.Signal<>
+		s:connect(function()
+			error("boom")
+		end)
+		local previous = Signal.onError
+		Signal.onError = function()
+			error("hook broke")
+		end
+		local ok = pcall(s.fire, s)
+		Signal.onError = previous
+		t.expect(ok)
+	end)
 end
