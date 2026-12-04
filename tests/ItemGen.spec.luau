@@ -10,11 +10,15 @@ local Types = require("../src/shared/Types")
 
 local KINDS: { Types.ItemKind } = { "Weapon", "OffHand", "Helmet", "Chest", "Gloves", "Boots", "Amulet", "Ring" }
 
-local function rollMany(seed: number, n: number, opts: { [string]: any }?): { Types.ItemInstance }
+local DROPPING: { Types.Rarity } = { "Common", "Magic", "Rare" }
+
+type Overrides = { areaLevel: number?, class: string?, rarity: Types.Rarity?, kind: Types.ItemKind? }
+
+local function rollMany(seed: number, n: number, opts: Overrides?): { Types.ItemInstance }
 	local rng = Rng.new(seed)
 	local out: { Types.ItemInstance } = {}
 	for i = 1, n do
-		local o = opts or {}
+		local o: Overrides = opts or {}
 		out[i] = ItemGen.roll(rng, {
 			areaLevel = o.areaLevel or 20,
 			class = o.class,
@@ -124,7 +128,11 @@ return function(t: TestKit.T)
 		local b = rollMany(31337, 100, { class = "Arcanist" })
 		t.equal(a, b)
 		local c = rollMany(31338, 100, { class = "Arcanist" })
-		t.expect(not TestKit or c[1].base ~= a[1].base or c[1].rarity ~= a[1].rarity or c[2].base ~= a[2].base)
+		local differs = false
+		for i, item in c do
+			differs = differs or item.base ~= a[i].base or item.rarity ~= a[i].rarity
+		end
+		t.expect(differs, "another seed rolls other items")
 	end)
 
 	t.test("thousands of rolls obey every item rule", function()
@@ -145,7 +153,7 @@ return function(t: TestKit.T)
 		for _, def in Rarities do
 			total += def.dropWeight
 		end
-		for _, id in { "Common", "Magic", "Rare" } do
+		for _, id in DROPPING do
 			t.near((counts[id] or 0) / n, Rarities[id].dropWeight / total, 0.02, id)
 		end
 		t.equal(counts.Legendary, nil)
@@ -180,7 +188,7 @@ return function(t: TestKit.T)
 	end)
 
 	t.test("forced rarity sets the affix count", function()
-		for _, rarity in { "Common", "Magic", "Rare" } do
+		for _, rarity in DROPPING do
 			local seen: { [number]: boolean } = {}
 			for _, item in rollMany(5, 500, { rarity = rarity }) do
 				t.equal(item.rarity, rarity)

@@ -175,7 +175,7 @@ return function(t)
 
 		local p, err, warnings = Profile.sanitize(raw)
 		t.equal(err, nil)
-		assert(p)
+		assert(p, "profile")
 		t.equal(#warnings, 2, "two duplicates reported")
 		t.equal(p.characters[1].equipment.Weapon.uid, "u1", "equipped copy kept")
 		local uids = {}
@@ -198,7 +198,7 @@ return function(t)
 
 		local p, err = Profile.sanitize(raw)
 		t.equal(err, nil)
-		assert(p)
+		assert(p, "profile")
 		Profile.reconcile(p, CLASS)
 		t.equal(p.settings.effectsQuality, 2)
 		t.equal(p.stats, { runsCompleted = 0, kills = 0, deaths = 0 })

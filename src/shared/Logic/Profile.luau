@@ -170,10 +170,8 @@ local function buildCharacter(classId: string, starterSkills: { string }): Chara
 		end
 	end
 
-	local ownedSkills: { string } = {}
-	for i, id in starterSkills do
-		ownedSkills[i] = id
-	end
+	-- table.clone returns an unfrozen copy even of a frozen class def list.
+	local ownedSkills = table.clone(starterSkills)
 
 	return {
 		class = classId,
