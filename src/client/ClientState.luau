@@ -28,6 +28,11 @@ local ClientState = {
 	castRequested = Signal.new(), -- (slot: number)
 	dashRequested = Signal.new(), -- ()
 
+	-- UI navigation and combat state (owned by the UI controllers)
+	openPanelRequested = Signal.new(), -- (panel: "Inventory" | "Skills")
+	combatChanged = Signal.new(), -- (inCombat: boolean) set by HudController
+	inCombat = false,
+
 	-- Client-only presentation state
 	menuOpenChanged = Signal.new(), -- (open: boolean) true while a full-screen menu covers play
 	menuOpen = false,
