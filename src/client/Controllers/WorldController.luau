@@ -5,6 +5,7 @@
 -- workspace.ShardfallWorld and cleaned on ArenaChanged and when the run
 -- leaves Running. In the Menu phase only a dark backdrop is shown.
 
+local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -46,6 +47,33 @@ local phase: Protocol.RunPhase = "Menu"
 local arenaKey = "" -- arenaId:index of the backdrop that is built
 local clockOffset: number? = nil
 local lastDashSerial = 0
+local labelAnchor: BasePart? = nil
+
+-- Flat, unshaded look: no sun, no shadows, no fog, white ambient, so every
+-- Part shows its palette colour identically wherever it is. Client-only.
+local function setupLighting()
+	Lighting.Brightness = 0
+	Lighting.GlobalShadows = false
+	Lighting.Ambient = Color3.new(1, 1, 1)
+	Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+	Lighting.ColorShift_Top = Color3.new(0, 0, 0)
+	Lighting.ColorShift_Bottom = Color3.new(0, 0, 0)
+	Lighting.EnvironmentDiffuseScale = 0
+	Lighting.EnvironmentSpecularScale = 0
+	Lighting.ExposureCompensation = 0
+	Lighting.ClockTime = 14
+	Lighting.FogStart = 0
+	Lighting.FogEnd = 100000
+	for _, child in Lighting:GetChildren() do
+		if child:IsA("Atmosphere") then
+			child.Density = 0
+			child.Haze = 0
+			child.Glare = 0
+		elseif child:IsA("PostEffect") then
+			child.Enabled = false
+		end
+	end
+end
 
 local function quality(): number
 	local sync = ClientState.profileSync :: ProfileSync?
@@ -82,6 +110,12 @@ local function frame(dt: number)
 		Entities.onLocalDash()
 	end
 	Backdrop.update(View.cameraX)
+	-- Labels hang off one part kept at the camera's look-at point.
+	local anchor = labelAnchor
+	if anchor then
+		Pool.move(anchor, CFrame.new(View.cameraX, View.cameraY, 0))
+		Effects.setAnchor(View.cameraX, View.cameraY, 0)
+	end
 	Entities.update(now, dt, renderTime)
 	Effects.update(dt)
 	Pool.flush()
@@ -159,6 +193,7 @@ local function onEvent(ev: SimEvent)
 end
 
 function WorldController.init()
+	pcall(setupLighting)
 	local f = Instance.new("Folder")
 	f.Name = "ShardfallWorld"
 	f.Parent = workspace
@@ -168,6 +203,7 @@ function WorldController.init()
 	anchor.Name = "LabelAnchor"
 	anchor.CFrame = CFrame.new(0, 0, 0)
 	anchor.Parent = f
+	labelAnchor = anchor
 
 	local partsFolder = Instance.new("Folder")
 	partsFolder.Name = "Pool"

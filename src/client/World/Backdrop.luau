@@ -207,7 +207,7 @@ function Backdrop.build(width: number, depth: number, seed: number)
 			part,
 			Palette.backdrop.groundDetail,
 			Vector3.new(w, w * S * 0.35, T),
-			Plane.ground(x, y, Plane.Z.back + 0.2)
+			CFrame.new(x, y * S, Plane.Z.back + 0.2)
 		)
 	end
 

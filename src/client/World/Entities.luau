@@ -620,13 +620,13 @@ local function newMarker(
 		outer = Pool.acquire(pool, color, Plane.ellipseSize(radius, TUNING.THICKNESS), outerT)
 		inner = Pool.acquire(pool, color, Plane.ellipseSize(0.01, TUNING.THICKNESS), innerT)
 		outer.CFrame = Plane.ground(x, y, z)
-		inner.CFrame = Plane.ground(x, y, z + 0.05)
+		inner.CFrame = Plane.ground(x, y, z + 0.02)
 	else
 		local cx, cy, len, wid, angle = Plane.math.segment(x, y, dirX, dirY, length, radius)
 		outer = Pool.acquire(pool, color, Vector3.new(len, wid, TUNING.THICKNESS), outerT)
 		inner = Pool.acquire(pool, color, Vector3.new(0.01, wid, TUNING.THICKNESS), innerT)
 		outer.CFrame = Plane.groundRotated(cx, cy, z, angle)
-		inner.CFrame = Plane.groundRotated(x, y, z + 0.05, angle)
+		inner.CFrame = Plane.groundRotated(x, y, z + 0.02, angle)
 	end
 	return {
 		outer = outer,
@@ -685,7 +685,7 @@ local function drawMarker(m: Marker)
 		return
 	end
 	local k = if m.delay > 0 then math.clamp(elapsed / m.delay, 0, 1) else 1
-	local z = (if m.isTelegraph then Plane.Z.telegraphs else Plane.Z.areas) + 0.05
+	local z = (if m.isTelegraph then Plane.Z.telegraphs else Plane.Z.areas) + 0.02
 	if m.shape == "Circle" then
 		m.inner.Size = Plane.ellipseSize(math.max(0.01, m.radius * k), TUNING.THICKNESS)
 	else

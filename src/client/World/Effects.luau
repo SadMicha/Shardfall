@@ -62,9 +62,17 @@ local spare: { Effect } = {}
 local liveParts = 0
 local liveLabels = 0
 local rng = Random.new()
+-- World position of the part that carries the labels (moved every frame to
+-- the camera's look-at point so the labels are never far from their
+-- adornee); label offsets are relative to it.
+local anchorX, anchorY, anchorZ = 0, 0, 0
 
 function Effects.init(p: Pools)
 	pools = p
+end
+
+function Effects.setAnchor(x: number, y: number, z: number)
+	anchorX, anchorY, anchorZ = x, y, z
 end
 
 function Effects.setQuality(q: number)
@@ -157,10 +165,10 @@ function Effects.groundPulse(
 	life: number,
 	a0: number
 )
-	local wx, wy = Plane.math.toWorld(x, y)
+	local wx, wy, wz = Plane.math.toWorld(x, y)
 	local w0, h0 = Plane.math.ellipse(r0)
 	local w1, h1 = Plane.math.ellipse(r1)
-	Effects.pulse(wx, wy, Plane.Z.shadows + 0.1, color, w0, h0, w1, h1, life, a0, 1, true)
+	Effects.pulse(wx, wy, wz + Plane.Z.shadows + 0.1, color, w0, h0, w1, h1, life, a0, 1, true)
 end
 
 -- A flat rectangle (dash afterimage, body flash) that fades in place.
@@ -241,7 +249,7 @@ function Effects.number(x: number, y: number, z: number, text: string, color: Co
 	e.x, e.y, e.z = x + rng:NextNumber(-0.6, 0.6), y, z + Plane.Z.fx
 	e.scale = scale
 	liveLabels += 1
-	item.gui.StudsOffsetWorldSpace = Vector3.new(e.x, e.y, e.z)
+	item.gui.StudsOffsetWorldSpace = Vector3.new(e.x - anchorX, e.y - anchorY, e.z - anchorZ)
 end
 
 local function finish(e: Effect)
@@ -296,7 +304,7 @@ function Effects.update(dt: number)
 				local s = e.scale * pop
 				item.gui.Size = UDim2.fromScale(TUNING.NUMBER_SIZE.X * s, TUNING.NUMBER_SIZE.Y * s)
 				item.gui.StudsOffsetWorldSpace =
-					Vector3.new(e.x, e.y + TUNING.NUMBER_RISE * math.sqrt(k), e.z)
+					Vector3.new(e.x - anchorX, e.y + TUNING.NUMBER_RISE * math.sqrt(k) - anchorY, e.z - anchorZ)
 				local fade = math.clamp((k - 0.6) / 0.4, 0, 1)
 				item.label.TextTransparency = fade
 				item.label.TextStrokeTransparency = 0.2 + 0.8 * fade
