@@ -307,7 +307,7 @@ export type LootFilter = "All" | "MagicUp" | "RareUp" | "UpgradesOnly"
 export type CharacterData = {
 	class: string,
 	level: number,
-	xp: number,
+	xp: number, -- progress inside the current level (see Logic/Leveling)
 	equipment: { [GearSlot]: ItemInstance },
 	inventory: { ItemInstance },
 	skills: { SkillLoadout }, -- exactly Config.SKILL_SLOTS entries
