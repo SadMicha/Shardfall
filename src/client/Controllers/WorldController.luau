@@ -69,8 +69,6 @@ local function setupLighting()
 			child.Density = 0
 			child.Haze = 0
 			child.Glare = 0
-		elseif child:IsA("PostEffect") then
-			child.Enabled = false
 		end
 	end
 end

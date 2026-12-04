@@ -303,8 +303,11 @@ function Effects.update(dt: number)
 					else 1
 				local s = e.scale * pop
 				item.gui.Size = UDim2.fromScale(TUNING.NUMBER_SIZE.X * s, TUNING.NUMBER_SIZE.Y * s)
-				item.gui.StudsOffsetWorldSpace =
-					Vector3.new(e.x - anchorX, e.y + TUNING.NUMBER_RISE * math.sqrt(k) - anchorY, e.z - anchorZ)
+				item.gui.StudsOffsetWorldSpace = Vector3.new(
+					e.x - anchorX,
+					e.y + TUNING.NUMBER_RISE * math.sqrt(k) - anchorY,
+					e.z - anchorZ
+				)
 				local fade = math.clamp((k - 0.6) / 0.4, 0, 1)
 				item.label.TextTransparency = fade
 				item.label.TextStrokeTransparency = 0.2 + 0.8 * fade
