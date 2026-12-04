@@ -237,8 +237,7 @@ function Profile.migrate(raw: any): (PlayerProfile?, string?)
 		return nil, `profile has invalid version {tostring(version)}`
 	end
 	if version > Config.PROFILE_VERSION then
-		return nil,
-			`profile version {version} is newer than this server's {Config.PROFILE_VERSION}`
+		return nil, `profile version {version} is newer than this server's {Config.PROFILE_VERSION}`
 	end
 
 	local data: Raw = deepCopyAny(raw)
