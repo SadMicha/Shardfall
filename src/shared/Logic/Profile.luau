@@ -122,7 +122,14 @@ local function isArray(v: any): boolean
 		end
 		count += 1
 	end
-	return count == #v
+	-- `#` can report a border below a hole (e.g. keys 1, 3, 5 -> 3), so
+	-- verify every index 1..count really holds a value.
+	for i = 1, count do
+		if v[i] == nil then
+			return false
+		end
+	end
+	return true
 end
 
 -- A dictionary with string keys only (or empty).
@@ -238,7 +245,11 @@ function Profile.migrate(raw: any): (PlayerProfile?, string?)
 		return nil, `profile version {version} is newer than this server's {Config.PROFILE_VERSION}`
 	end
 
-	local data: Raw = deepCopyAny(raw)
+	local okCopy, copied = pcall(deepCopyAny, raw)
+	if not okCopy then
+		return nil, `profile could not be copied: {tostring(copied)}`
+	end
+	local data: Raw = copied
 	while data.version < Config.PROFILE_VERSION do
 		local from: number = data.version
 		local step = MIGRATIONS[from]
@@ -269,6 +280,46 @@ type SanitizeError = { sanitizeError: string }
 local function fail(path: string, message: string): never
 	local err: SanitizeError = { sanitizeError = `{path}: {message}` }
 	error(err, 0)
+end
+
+-- Deepest nesting allowed in saved data (the schema itself needs ~6 levels).
+-- Also stops a cyclic table from recursing forever.
+local MAX_DEPTH = 16
+
+local function keyPath(path: string, key: any): string
+	return if type(key) == "number" then `{path}[{key}]` else `{path}.{tostring(key)}`
+end
+
+-- Everything a DataStore can encode: finite numbers, valid UTF-8 strings,
+-- booleans, and tables that are either pure arrays or string-keyed. Run over
+-- the whole profile (known and unknown fields alike) so no field, including
+-- ones this module does not know, can make every later UpdateAsync throw.
+local function checkJsonSafe(value: any, path: string, depth: number)
+	local kind = type(value)
+	if kind == "number" then
+		if not isFiniteNumber(value) then
+			fail(path, `number {tostring(value)} cannot be saved`)
+		end
+	elseif kind == "string" then
+		if utf8.len(value) == nil then
+			fail(path, "string is not valid UTF-8")
+		end
+	elseif kind == "table" then
+		if depth >= MAX_DEPTH then
+			fail(path, `nested deeper than {MAX_DEPTH} levels (or cyclic)`)
+		end
+		if not isArray(value) and not isStringKeyed(value) then
+			fail(path, "table mixes key types or is a sparse array")
+		end
+		for k, v in value do
+			if type(k) == "string" and utf8.len(k) == nil then
+				fail(path, "key is not valid UTF-8")
+			end
+			checkJsonSafe(v, keyPath(path, k), depth + 1)
+		end
+	elseif kind ~= "boolean" then
+		fail(path, `a {kind} cannot be saved`)
+	end
 end
 
 local function checkType(value: any, expected: string, path: string)
@@ -500,8 +551,12 @@ function Profile.sanitize(raw: any): (PlayerProfile?, string?, { string })
 	if type(raw) ~= "table" then
 		return nil, `profile is a {type(raw)}, expected a table`, warnings
 	end
-	local copy: Raw = deepCopyAny(raw)
+	local copy: Raw = {}
 	local ok, err = pcall(function()
+		-- First, on the input: bounded depth, so a cycle fails here instead of
+		-- overflowing the stack in deepCopy.
+		checkJsonSafe(raw, "profile", 0)
+		copy = deepCopyAny(raw)
 		checkProfile(copy)
 		dropDuplicateUids(copy, warnings)
 	end)

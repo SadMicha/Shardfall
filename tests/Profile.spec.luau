@@ -220,4 +220,55 @@ return function(t)
 		t.equal(p.characters[1].inventory[1].uid, "u2")
 		t.equal(p.settings.lootFilter, "All")
 	end)
+
+	t.test("sanitize rejects arrays with holes", function()
+		local raw = validProfile() :: any
+		-- Keys 1, 3, 5: `#` may report 3 == key count although 2 and 4 are missing.
+		raw.characters[1].inventory = { [1] = item("h1"), [3] = item("h3"), [5] = item("h5") }
+		local p, err = Profile.sanitize(raw)
+		t.equal(p, nil)
+		t.expect(err and string.find(err, "inventory", 1, true), "path names the inventory")
+
+		local raw2 = validProfile() :: any
+		raw2.characters[1].ownedSkills = { [1] = "A", [3] = "C", [5] = "E" }
+		t.equal((Profile.sanitize(raw2)), nil, "string array with holes")
+	end)
+
+	t.test("sanitize refuses unknown fields that cannot be saved", function()
+		local cases: { [string]: (any) -> () } = {
+			["NaN in unknown field"] = function(p)
+				p.extra = { score = 0 / 0 }
+			end,
+			["function value"] = function(p)
+				p.characters[1].note = function() end
+			end,
+			["mixed keys"] = function(p)
+				p.settings.custom = { 1, 2, named = true }
+			end,
+			["non-string key"] = function(p)
+				p.stats.byKey = { [true] = 1 }
+			end,
+			["invalid utf8"] = function(p)
+				p.characters[1].inventory[1].label = "\xff\xfe"
+			end,
+			["cycle"] = function(p)
+				local loop = {}
+				loop.self = loop
+				p.extra = loop
+			end,
+		}
+		for name, mutate in cases do
+			local raw = validProfile() :: any
+			mutate(raw)
+			local p, err = Profile.sanitize(raw)
+			t.equal(p, nil, name)
+			t.expect(err and string.find(err, "profile", 1, true), `{name}: error has a path`)
+		end
+
+		local ok = validProfile() :: any
+		ok.extra = { nested = { list = { 1, 2, "three" }, flag = false } }
+		local p, err = Profile.sanitize(ok)
+		t.equal(err, nil, "json-safe unknown field accepted")
+		t.equal(p, ok)
+	end)
 end
