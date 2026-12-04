@@ -801,7 +801,7 @@ function Kit.window(opts: WindowOptions): Window
 		text = "X",
 		style = "ghost",
 		size = UDim2.fromOffset(headerHeight - 6, headerHeight - 6),
-		position = UDim2.new(1, 0, 0.5, 0),
+		position = UDim2.fromScale(1, 0.5),
 		anchor = Vector2.new(1, 0.5),
 		onActivated = opts.onClose,
 		parent = header,
