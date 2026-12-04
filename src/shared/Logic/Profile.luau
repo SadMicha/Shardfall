@@ -30,16 +30,16 @@ local Profile = {}
 local STARTER_POTION = "Life"
 local STARTER_POTION_THRESHOLD = 0.5
 
-local DEFAULT_SETTINGS: PlayerSettings = table.freeze({
-	lootFilter = "All" :: Types.LootFilter,
+local DEFAULT_SETTINGS: PlayerSettings = {
+	lootFilter = "All",
 	autoSalvageCommon = true,
 	effectsQuality = 2,
-})
+}
 
 -- Mirrors of the string unions in Types (Luau has no runtime reflection).
 -- Keep in sync with Types.GearSlot / Types.Rarity / Types.LootFilter.
-local GEAR_SLOTS: { Types.GearSlot } = table.freeze({
-	"Weapon" :: Types.GearSlot,
+local GEAR_SLOTS: { Types.GearSlot } = {
+	"Weapon",
 	"OffHand",
 	"Helmet",
 	"Chest",
@@ -48,7 +48,7 @@ local GEAR_SLOTS: { Types.GearSlot } = table.freeze({
 	"Amulet",
 	"Ring1",
 	"Ring2",
-})
+}
 local GEAR_SLOT_SET: { [string]: boolean } = {}
 for _, slot in GEAR_SLOTS do
 	GEAR_SLOT_SET[slot] = true
@@ -150,10 +150,10 @@ end
 -- NOTE: this does NOT create the starter weapon. Items must be minted by the
 -- server's item roller (unique uid, rolled affixes); DataSystem exposes the
 -- `onNewProfile` hook for that.
-function Profile.newCharacter(classDef: ClassDef): CharacterData
+local function buildCharacter(classId: string, starterSkills: { string }): CharacterData
 	local skills: { SkillLoadout } = {}
 	for i = 1, Config.SKILL_SLOTS do
-		local starter = classDef.starterSkills[i]
+		local starter = starterSkills[i]
 		if starter then
 			skills[i] = { skill = starter, level = 1, runes = {} }
 		else
@@ -171,12 +171,12 @@ function Profile.newCharacter(classDef: ClassDef): CharacterData
 	end
 
 	local ownedSkills: { string } = {}
-	for i, id in classDef.starterSkills do
+	for i, id in starterSkills do
 		ownedSkills[i] = id
 	end
 
 	return {
-		class = classDef.id,
+		class = classId,
 		level = 1,
 		xp = 0,
 		equipment = {},
@@ -186,6 +186,10 @@ function Profile.newCharacter(classDef: ClassDef): CharacterData
 		ownedRunes = {},
 		potions = potions,
 	}
+end
+
+function Profile.newCharacter(classDef: ClassDef): CharacterData
+	return buildCharacter(classDef.id, classDef.starterSkills)
 end
 
 local function newSettings(): PlayerSettings
@@ -523,21 +527,9 @@ local function fillCharacter(char: Raw, classDef: ClassDef)
 	if char.class == nil then
 		char.class = classDef.id
 	end
-	local template: CharacterData = if char.class == classDef.id
-		then Profile.newCharacter(classDef)
-		else Profile.newCharacter({
-			id = char.class,
-			name = char.class,
-			color = 0,
-			baseStats = {},
-			statsPerLevel = {},
-			basicAttack = "",
-			dashSkill = "",
-			starterSkills = {},
-			starterWeapon = "",
-		})
-	local t = template :: any
-	for key, value in t do
+	local starters: { string } = if char.class == classDef.id then classDef.starterSkills else {}
+	local template: { [string]: any } = buildCharacter(char.class, starters) :: any
+	for key, value in template do
 		if char[key] == nil then
 			char[key] = value
 		end
