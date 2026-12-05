@@ -107,14 +107,14 @@ export type SkillDef = {
 	manaCost: number,
 	cooldown: number, -- seconds; for basic attacks, seconds between attacks
 	charges: number, -- 1 for normal skills, 2 for the dash
-	range: number, -- max cast / travel distance in studs
+	range: number, -- max cast / travel distance in studs (for Dash: the dash distance)
 	radius: number, -- projectile hit radius or area radius
 	-- Projectile only
 	projectileSpeed: number?,
 	projectileCount: number?,
 	spreadDegrees: number?,
 	pierce: number?, -- extra enemies a projectile passes through
-	chain: number?, -- extra enemies it jumps to
+	chain: number?, -- extra enemies it jumps to (falloff per jump: Config.CHAIN_DAMAGE_FALLOFF)
 	-- GroundArea only
 	delay: number?, -- seconds before the first hit
 	duration: number?, -- seconds the area persists (0 = single hit)
@@ -172,7 +172,9 @@ export type EnemyDef = {
 	attacks: { EnemyAttack },
 	resist: { [DamageType]: number }?, -- percentage
 	isBoss: boolean,
-	-- Boss only: attack ids used per health phase, first phase first.
+	-- Boss only: attack ids used per health phase, first phase first. A phase is
+	-- active while health fraction (0..1) is above `healthAbove`; thresholds
+	-- descend and the last one is 0.
 	bossPattern: { { healthAbove: number, attacks: { string } } }?,
 }
 
@@ -305,7 +307,7 @@ export type LootFilter = "All" | "MagicUp" | "RareUp" | "UpgradesOnly"
 export type CharacterData = {
 	class: string,
 	level: number,
-	xp: number,
+	xp: number, -- progress inside the current level (see Logic/Leveling)
 	equipment: { [GearSlot]: ItemInstance },
 	inventory: { ItemInstance },
 	skills: { SkillLoadout }, -- exactly Config.SKILL_SLOTS entries

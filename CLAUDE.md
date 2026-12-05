@@ -56,8 +56,8 @@ The server decides everything that matters; the client only draws it.
 
 ```sh
 stylua --check src tests   # format: stylua src tests
-selene src
-lune run tests/run         # optional filter: lune run tests/run -- Loot
+selene src                 # CI uses the Roblox std, which also flags e.g. hand-written table copies (use table.clone)
+lune run tests/run         # optional filter: lune run tests/run Loot
 rojo build -o /tmp/Shardfall.rbxl
 ```
 

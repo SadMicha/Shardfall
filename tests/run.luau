@@ -1,13 +1,16 @@
 --!strict
 -- Runs every tests/*.spec.luau with Lune:  lune run tests/run
--- Optional filter:                          lune run tests/run -- Loot
+-- Optional filter:                          lune run tests/run Loot
 
 local fs = require("@lune/fs")
 local process = require("@lune/process")
 
 local TestKit = require("./lib/TestKit")
 
-local filter = process.args[1]
+local filter: string? = process.args[1]
+if filter == "--" then
+	filter = process.args[2]
+end
 local passed, failed = 0, 0
 local failures: { string } = {}
 

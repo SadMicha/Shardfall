@@ -14,7 +14,7 @@ return table.freeze({
 	SKILL_SLOTS = 4,
 	POTION_SLOTS = 2,
 	POTION_SLOT_LEVELS = table.freeze({ 1, 10 }),
-	SKILL_SLOT_LEVELS = table.freeze({ 1, 3, 6, 10 }),
+	SKILL_SLOT_LEVELS = table.freeze({ 1, 1, 4, 8 }), -- two slots from the start, matching the two starter skills
 	INVENTORY_SIZE = 40,
 	PLAYER_RADIUS = 1.5,
 	BASE_MOVE_SPEED = 16, -- studs per second
@@ -24,6 +24,7 @@ return table.freeze({
 
 	-- Combat
 	BASE_CRIT_MULTIPLIER = 1.5,
+	CHAIN_DAMAGE_FALLOFF = 0.2, -- damage lost per chain jump
 	RESISTANCE_CAP = 75,
 	ARMOR_CONSTANT = 200, -- physical reduction = armor / (armor + constant * areaLevel)
 	ENEMY_HEALTH_PER_LEVEL = 0.18, -- compound growth per area level
